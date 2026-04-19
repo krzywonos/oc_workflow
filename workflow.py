@@ -403,9 +403,8 @@ def load_config():
     print("Loaded config keys:", ", ".join(sorted(cfg.keys())));
 
 # LUIGI TASKS
-
-class InputDownload(luigi.Task):
-    param = luigi.PathParameter(default = "dir/input/downloaded/success.txt");
+class PrepareCrossref(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/crossref/success.txt");
 
     def requires(self):
         return None;
@@ -433,20 +432,6 @@ class InputDownload(luigi.Task):
         cmd = ["wget", f'--header={token}', "-O", str(output_path), url];
         run(cmd);
 
-        with self.output().open("w") as f:
-            f.write("ok\n");
-
-class DSConverter(luigi.Task):
-    param = luigi.PathParameter(default = "dir/input/converted/success.txt");
-
-    def requires(self):
-        return None;
-        #return InputDownload(param = "dir/input/downloaded/success.txt");
-
-    def output(self):
-        return luigi.LocalTarget(self.param);
-
-    def run(self):
         # TODO write a script calling oc_ds_converter/run/crossref_process.py on downloaded crossref dump
         # run redis in docker
         docker_rm(meta_redis_container);
@@ -489,7 +474,103 @@ class DSConverter(luigi.Task):
             if file.is_file():
                 shutil.move(str(file), str(index_dir / file.name));
 
-        # Luigi result
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class PrepareDatacite(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/datacite/success.txt");
+
+    def requires(self):
+        return None;
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class PrepareJalc(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/jalc/success.txt");
+
+    def requires(self):
+        return None;
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        now = datetime.now();
+        year = now.year;
+        month = now.month - 1;
+        if month == 0:
+            month = 12;
+            year -= 1;
+        YYYY = str(year);
+        MM = f"{month:02d}";
+
+        jalc_download_uri = "https://japanlinkcenter.org/tech/rest/jalc_20250801.zip";
+
+        base_dir = Path(__file__).resolve().parent  # directory of this script;
+        output_path = base_dir / f"dir/input/downloaded/jalc/jalc-data-{YYYY}-{MM}.zip";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
+
+        cmd = ["wget", "-O", str(output_path), jalc_download_uri, "-usebasicparsing"];
+        run(cmd);
+
+        # run redis in docker
+        docker_rm(meta_redis_container);
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        
+        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc" / f"jalc-data-{YYYY}-{MM}";
+        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
+        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
+        # run ds converter on jalc
+        cmd = ["python", "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+        run(cmd, cwd=project_root);
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class PreparePubmed(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/pubmed/success.txt");
+
+    def requires(self):
+        return None;
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class PrepareOpenaire(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/openaire/success.txt");
+
+    def requires(self):
+        return None;
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class PrepareZotero(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/zotero/success.txt");
+
+    def requires(self):
+        return None;
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
         with self.output().open("w") as f:
             f.write("ok\n");
 
@@ -504,8 +585,7 @@ class Preprocess(luigi.Task):
         ];
 
     def requires(self):
-        return None;
-        #return DSConverter(param = "dir/input/converted/success.txt");
+        return PrepareJalc(default = "dir/input/downloaded/jalc/success.txt");
 
     def run(self):
         # preprocess in sparql
@@ -978,8 +1058,12 @@ if __name__ == "__main__":
     load_config();
 
     tasks_to_run = [
-        #InputDownload(),
-        #DSConverter()
+        #PrepareCrossref(),
+        PrepareJalc(),
+        #PrepareDatacite(),
+        #PreparePubmed(),
+        #PrepareOpenaire(),
+        #PrepareZotero(),
         Preprocess(),
         Validation(),
         # DatabaseSwitchOn(),
