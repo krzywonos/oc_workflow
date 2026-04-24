@@ -1,1 +1,9 @@
 tokens/
+dir/input/converted/
+dir/input/converted_citations/
+dir/input/downloaded/
+dir/temp/
+dir/output/
+storage/
+meta_br.csv
+meta_ra.csv

@@ -6,6 +6,7 @@ import luigi;
 import os;
 import pandas as pd;
 import platform;
+import re;
 import shutil;
 import socket;
 import subprocess;
@@ -457,7 +458,7 @@ class PrepareCrossref(luigi.Task):
         cmd = ["python", "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
         run(cmd, cwd=project_root);
 
-        # move crossref files
+        # move and rename files
         converted_dir = Path("input/converted");
         convertedcitations_dir = Path("input/converted_citations");
         meta_dir = Path("input/meta");
@@ -466,13 +467,34 @@ class PrepareCrossref(luigi.Task):
         meta_dir.mkdir(parents=True, exist_ok=True);
         index_dir.mkdir(parents=True, exist_ok=True);
 
+        existing_indices_meta = [];
+        existing_indices_index = [];
+
+        for file in meta_dir.glob("*.csv"):
+            match = re.match(r"(\d+)\.csv$", file.name);
+            if match:
+                existing_indices_meta.append(int(match.group(1)));
+        
+        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
+        
+        for file in index_dir.glob("*.csv"):
+            match = re.match(r"(\d+)\.csv$", file.name);
+            if match:
+                existing_indices_index.append(int(match.group(1)));
+        
+        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
+
         for file in converted_dir.iterdir():
+            target = meta_dir / f"{next_index_meta}.csv";
             if file.is_file():
-                shutil.move(str(file), str(meta_dir / file.name));
+                shutil.move(str(file), str(target));
+                next_index_meta += 1;
         
         for file in convertedcitations_dir.iterdir():
+            target = index_dir / f"{next_index_index}.csv";
             if file.is_file():
-                shutil.move(str(file), str(index_dir / file.name));
+                shutil.move(str(file), str(target));
+                next_index_index += 1;
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -532,6 +554,45 @@ class PrepareJalc(luigi.Task):
         # run ds converter on jalc
         cmd = ["python", "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
         run(cmd, cwd=project_root);
+
+        # move and rename files
+        converted_dir = Path("input/converted");
+        convertedcitations_dir = Path("input/converted_citations");
+        meta_dir = Path("input/meta");
+        index_dir = Path("input/index");
+
+        meta_dir.mkdir(parents=True, exist_ok=True);
+        index_dir.mkdir(parents=True, exist_ok=True);
+
+        existing_indices_meta = [];
+        existing_indices_index = [];
+
+        for file in meta_dir.glob("*.csv"):
+            match = re.match(r"(\d+)\.csv$", file.name);
+            if match:
+                existing_indices_meta.append(int(match.group(1)));
+        
+        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
+        
+        for file in index_dir.glob("*.csv"):
+            match = re.match(r"(\d+)\.csv$", file.name);
+            if match:
+                existing_indices_index.append(int(match.group(1)));
+        
+        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
+
+        for file in converted_dir.iterdir():
+            target = meta_dir / f"{next_index_meta}.csv";
+            if file.is_file():
+                shutil.move(str(file), str(target));
+                next_index_meta += 1;
+        
+        for file in convertedcitations_dir.iterdir():
+            target = index_dir / f"{next_index_index}.csv";
+            if file.is_file():
+                shutil.move(str(file), str(target));
+                next_index_index += 1;
+
         with self.output().open("w") as f:
             f.write("ok\n");
 
@@ -588,6 +649,10 @@ class Preprocess(luigi.Task):
         return PrepareJalc(default = "dir/input/downloaded/jalc/success.txt");
 
     def run(self):
+        # TODO: run trim input on meta input
+        cmd = ["python" "trim_input.py"];
+        run(cmd);
+
         # preprocess in sparql
         if(preprocess_storage_type == "sparql"):
             try:
