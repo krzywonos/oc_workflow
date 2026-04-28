@@ -553,6 +553,13 @@ class PrepareDatacite(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
+        # TODO: write the entire task:
+        # open the browser, input contact@opencitations.net, ask for the link, receive the email with the link
+        # download the dump using wget, unpack the dump to correct location
+        # run ocdsconverter on the dump
+        # delete the packed and unpacked dump
+        # move the results
+
         with self.output().open("w") as f:
             f.write("ok\n");
 
@@ -655,6 +662,12 @@ class PreparePubmed(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
+        # TODO: write the entire task:
+        # download the dump using wget, unpack the dump to correct location
+        # run ocdsconverter on the dump
+        # delete the packed and unpacked dump
+        # move the results
+
         with self.output().open("w") as f:
             f.write("ok\n");
 
@@ -668,6 +681,12 @@ class PrepareOpenaire(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
+        # TODO: write the entire task:
+        # download the dump using wget, unpack the dump to correct location
+        # run ocdsconverter on the dump
+        # delete the packed and unpacked dump
+        # move the results
+
         with self.output().open("w") as f:
             f.write("ok\n");
 
@@ -681,6 +700,8 @@ class PrepareZotero(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
+        # TODO: ask Arca what I'm supposed to do with this at the next meeting
+
         with self.output().open("w") as f:
             f.write("ok\n");
 
