@@ -10,6 +10,7 @@ import re;
 import shutil;
 import socket;
 import subprocess;
+import tarfile;
 import time;
 import yaml;
 from configparser import ConfigParser;
@@ -404,11 +405,50 @@ def load_config():
     print("Loaded config keys:", ", ".join(sorted(cfg.keys())));
 
 # LUIGI TASKS
+
+class PrepareDoiOrcidIndex(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/doi_orcid_index/success.txt");
+
+    def require(self):
+        return None;
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        index_download_uri = "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1";
+
+        base_dir = Path(__file__).resolve().parent;
+        download_path = base_dir / "dir/input/downloaded/doi_orcid_index/doi_orcid_index.tar.gz";
+        extract_dir = base_dir / "dir/input/downloaded/doi_orcid_index";
+        download_path.parent.mkdir(parents=True, exist_ok=True);
+
+        # Download the archive
+        cmd = ["wget", "-O", str(download_path), index_download_uri];
+        run(cmd, check=True);
+
+        # Extract only the CSV files from the nested folder inside the tar.gz
+        with tarfile.open(download_path, "r:gz") as tar:
+            csv_members = [
+                m for m in tar.getmembers()
+                if m.name.endswith(".csv") and "/" in m.name  # skip any root-level stray files
+            ];
+            for member in csv_members:
+                # Flatten: extract each CSV directly into extract_dir (strip the parent folder)
+                member.name = Path(member.name).name;
+                tar.extract(member, path=extract_dir);
+
+        # Clean up the archive
+        download_path.unlink();
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
 class PrepareCrossref(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/crossref/success.txt");
 
     def requires(self):
-        return None;
+        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -458,6 +498,10 @@ class PrepareCrossref(luigi.Task):
         cmd = ["python", "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
         run(cmd, cwd=project_root);
 
+        # delete downloaded original files 
+        shutil.rmtree(dir_downloaded_crossref_location, ignore_errors=True);
+        output_path.unlink(missing_ok=True);
+
         # move and rename files
         converted_dir = Path("input/converted");
         convertedcitations_dir = Path("input/converted_citations");
@@ -503,7 +547,7 @@ class PrepareDatacite(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/datacite/success.txt");
 
     def requires(self):
-        return None;
+        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -516,7 +560,7 @@ class PrepareJalc(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/jalc/success.txt");
 
     def requires(self):
-        return None;
+        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -537,7 +581,7 @@ class PrepareJalc(luigi.Task):
         output_path = base_dir / f"dir/input/downloaded/jalc/jalc-data-{YYYY}-{MM}.zip";
         output_path.parent.mkdir(parents=True, exist_ok=True);
 
-        cmd = ["wget", "-O", str(output_path), jalc_download_uri, "-usebasicparsing"];
+        cmd = ["wget", "-O", str(output_path), jalc_download_uri];
         run(cmd);
 
         # run redis in docker
@@ -551,9 +595,14 @@ class PrepareJalc(luigi.Task):
         dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc" / f"jalc-data-{YYYY}-{MM}";
         dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
         dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
+        
         # run ds converter on jalc
         cmd = ["python", "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
         run(cmd, cwd=project_root);
+
+        # delete downloaded original files 
+        shutil.rmtree(dir_downloaded_jalc_location, ignore_errors=True);
+        output_path.unlink(missing_ok=True);
 
         # move and rename files
         converted_dir = Path("input/converted");
@@ -600,7 +649,7 @@ class PreparePubmed(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/pubmed/success.txt");
 
     def requires(self):
-        return None;
+        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -613,7 +662,7 @@ class PrepareOpenaire(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/openaire/success.txt");
 
     def requires(self):
-        return None;
+        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -626,7 +675,7 @@ class PrepareZotero(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/zotero/success.txt");
 
     def requires(self):
-        return None;
+        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -1123,6 +1172,7 @@ if __name__ == "__main__":
     load_config();
 
     tasks_to_run = [
+        PrepareDoiOrcidIndex(),
         #PrepareCrossref(),
         PrepareJalc(),
         #PrepareDatacite(),
