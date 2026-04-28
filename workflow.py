@@ -595,7 +595,7 @@ class PrepareJalc(luigi.Task):
         dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc" / f"jalc-data-{YYYY}-{MM}";
         dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
         dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
-        
+
         # run ds converter on jalc
         cmd = ["python", "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
         run(cmd, cwd=project_root);
@@ -1143,8 +1143,7 @@ class OCIndexDump(luigi.Task):
     param = luigi.PathParameter(default = "dir/output/index/success.txt");
 
     def requires(self):
-        return None;
-        #return OCIndexCits2Redis(param = "dir/temp/index_cits2redis/success.txt");
+        return OCIndexCits2Redis(param = "dir/temp/index_cits2redis/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
