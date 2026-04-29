@@ -662,11 +662,84 @@ class PreparePubmed(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # TODO: write the entire task:
-        # download the dump using wget, unpack the dump to correct location
-        # run ocdsconverter on the dump
-        # delete the packed and unpacked dump
-        # move the results
+        now = datetime.now();
+        year = now.year;
+        month = now.month - 1;
+        if month == 0:
+            month = 12;
+            year -= 1;
+        YYYY = str(year);
+        MM = f"{month:02d}";
+
+        pubmed_download_uri = "https://nih.figshare.com/ndownloader/articles/31920609/versions/1";
+
+        base_dir = Path(__file__).resolve().parent  # directory of this script;
+        output_path = base_dir / f"dir/input/downloaded/pubmed/pubmed-data-{YYYY}-{MM}.zip";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
+
+        cmd = ["wget", "-O", str(output_path), pubmed_download_uri];
+        run(cmd);
+
+        # run redis in docker
+        docker_rm(meta_redis_container);
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        
+        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        dir_downloaded_pubmed_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "pubmed" / f"pubmed-data-{YYYY}-{MM}";
+        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
+        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
+
+        # run ds converter on jalc
+        cmd = ["python", "-m", "oc_ds_converter.run.pubmed_process", "-ja", str(dir_downloaded_pubmed_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+        run(cmd, cwd=project_root);
+
+        # delete downloaded original files 
+        shutil.rmtree(dir_downloaded_pubmed_location, ignore_errors=True);
+        output_path.unlink(missing_ok=True);
+
+        # move and rename files
+        converted_dir = Path("input/converted");
+        convertedcitations_dir = Path("input/converted_citations");
+        meta_dir = Path("input/meta");
+        index_dir = Path("input/index");
+
+        meta_dir.mkdir(parents=True, exist_ok=True);
+        index_dir.mkdir(parents=True, exist_ok=True);
+
+        existing_indices_meta = [];
+        existing_indices_index = [];
+
+        for file in meta_dir.glob("*.csv"):
+            match = re.match(r"(\d+)\.csv$", file.name);
+            if match:
+                existing_indices_meta.append(int(match.group(1)));
+        
+        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
+        
+        for file in index_dir.glob("*.csv"):
+            match = re.match(r"(\d+)\.csv$", file.name);
+            if match:
+                existing_indices_index.append(int(match.group(1)));
+        
+        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
+
+        for file in converted_dir.iterdir():
+            target = meta_dir / f"{next_index_meta}.csv";
+            if file.is_file():
+                shutil.move(str(file), str(target));
+                next_index_meta += 1;
+        
+        for file in convertedcitations_dir.iterdir():
+            target = index_dir / f"{next_index_index}.csv";
+            if file.is_file():
+                shutil.move(str(file), str(target));
+                next_index_index += 1;
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
 
         with self.output().open("w") as f:
             f.write("ok\n");
