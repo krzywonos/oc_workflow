@@ -503,10 +503,10 @@ class PrepareCrossref(luigi.Task):
         output_path.unlink(missing_ok=True);
 
         # move and rename files
-        converted_dir = Path("input/converted");
-        convertedcitations_dir = Path("input/converted_citations");
-        meta_dir = Path("input/meta");
-        index_dir = Path("input/index");
+        converted_dir = Path("dir/input/converted");
+        convertedcitations_dir = Path("dir/input/converted_citations");
+        meta_dir = Path("dir/input/meta");
+        index_dir = Path("dir/input/index");
 
         meta_dir.mkdir(parents=True, exist_ok=True);
         index_dir.mkdir(parents=True, exist_ok=True);
@@ -530,13 +530,13 @@ class PrepareCrossref(luigi.Task):
 
         for file in converted_dir.iterdir():
             target = meta_dir / f"{next_index_meta}.csv";
-            if file.is_file():
+            if file.is_file() and file.suffix == ".csv":
                 shutil.move(str(file), str(target));
                 next_index_meta += 1;
         
         for file in convertedcitations_dir.iterdir():
             target = index_dir / f"{next_index_index}.csv";
-            if file.is_file():
+            if file.is_file() and file.suffix == ".csv":
                 shutil.move(str(file), str(target));
                 next_index_index += 1;
 
@@ -612,10 +612,10 @@ class PrepareJalc(luigi.Task):
         output_path.unlink(missing_ok=True);
 
         # move and rename files
-        converted_dir = Path("input/converted");
-        convertedcitations_dir = Path("input/converted_citations");
-        meta_dir = Path("input/meta");
-        index_dir = Path("input/index");
+        converted_dir = Path("dir/input/converted");
+        convertedcitations_dir = Path("dir/input/converted_citations");
+        meta_dir = Path("dir/input/meta");
+        index_dir = Path("dir/input/index");
 
         meta_dir.mkdir(parents=True, exist_ok=True);
         index_dir.mkdir(parents=True, exist_ok=True);
@@ -692,7 +692,7 @@ class PreparePubmed(luigi.Task):
         dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
         dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
 
-        # run ds converter on jalc
+        # run ds converter on pubmed
         cmd = ["python", "-m", "oc_ds_converter.run.pubmed_process", "-ja", str(dir_downloaded_pubmed_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
         run(cmd, cwd=project_root);
 
@@ -701,10 +701,10 @@ class PreparePubmed(luigi.Task):
         output_path.unlink(missing_ok=True);
 
         # move and rename files
-        converted_dir = Path("input/converted");
-        convertedcitations_dir = Path("input/converted_citations");
-        meta_dir = Path("input/meta");
-        index_dir = Path("input/index");
+        converted_dir = Path("dir/input/converted");
+        convertedcitations_dir = Path("dir/input/converted_citations");
+        meta_dir = Path("dir/input/meta");
+        index_dir = Path("dir/input/index");
 
         meta_dir.mkdir(parents=True, exist_ok=True);
         index_dir.mkdir(parents=True, exist_ok=True);
@@ -737,9 +737,6 @@ class PreparePubmed(luigi.Task):
             if file.is_file():
                 shutil.move(str(file), str(target));
                 next_index_index += 1;
-
-        with self.output().open("w") as f:
-            f.write("ok\n");
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -1089,8 +1086,6 @@ class OCMetaCsv(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # TODO write a script preparing dummy OCMetaCsv output adding dummy OMIDs?
-
         cmd = ["python", "simulate_meta_process.py"];
         run(cmd);
 
