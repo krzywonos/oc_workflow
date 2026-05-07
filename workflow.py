@@ -751,11 +751,88 @@ class PrepareOpenaire(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # TODO: write the entire task:
-        # download the dump using wget, unpack the dump to correct location
-        # run ocdsconverter on the dump
-        # delete the packed and unpacked dump
-        # move the results
+        now = datetime.now();
+        year = now.year;
+        month = now.month - 1;
+        if month == 0:
+            month = 12;
+            year -= 1;
+        YYYY = str(year);
+        MM = f"{month:02d}";
+
+        openaire_download_uri_1 = "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1";
+        openaire_download_uri_2 = "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1";
+
+        base_dir = Path(__file__).resolve().parent  # directory of this script;
+        output_path_1 = base_dir / f"dir/input/downloaded/pubmed/openaire1.tar";
+        output_path_1.parent.mkdir(parents=True, exist_ok=True);
+        output_path_2 = base_dir / f"dir/input/downloaded/pubmed/openaire2.tar";
+        output_path_2.parent.mkdir(parents=True, exist_ok=True);
+
+        cmd = ["wget", "-O", str(output_path_1), openaire_download_uri_1];
+        run(cmd);
+
+        cmd = ["wget", "-O", str(output_path_2), openaire_download_uri_2];
+        run(cmd);
+
+        # run redis in docker
+        docker_rm(meta_redis_container);
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        
+        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        dir_downloaded_openaire_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "openaire";
+        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
+        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
+
+        # run ds converter on pubmed
+        cmd = ["python", "-m", "oc_ds_converter.run.openaire_process", "-cf", str(dir_downloaded_openaire_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-v"];
+        run(cmd, cwd=project_root);
+
+        # delete downloaded original files 
+        shutil.rmtree(dir_downloaded_openaire_location, ignore_errors=True);
+        output_path_1.unlink(missing_ok=True);
+        output_path_2.unlink(missing_ok=True);
+
+        # move and rename files
+        converted_dir = Path("dir/input/converted");
+        convertedcitations_dir = Path("dir/input/converted_citations");
+        meta_dir = Path("dir/input/meta");
+        index_dir = Path("dir/input/index");
+
+        meta_dir.mkdir(parents=True, exist_ok=True);
+        index_dir.mkdir(parents=True, exist_ok=True);
+
+        existing_indices_meta = [];
+        existing_indices_index = [];
+
+        for file in meta_dir.glob("*.csv"):
+            match = re.match(r"(\d+)\.csv$", file.name);
+            if match:
+                existing_indices_meta.append(int(match.group(1)));
+        
+        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
+        
+        for file in index_dir.glob("*.csv"):
+            match = re.match(r"(\d+)\.csv$", file.name);
+            if match:
+                existing_indices_index.append(int(match.group(1)));
+        
+        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
+
+        for file in converted_dir.iterdir():
+            target = meta_dir / f"{next_index_meta}.csv";
+            if file.is_file():
+                shutil.move(str(file), str(target));
+                next_index_meta += 1;
+        
+        for file in convertedcitations_dir.iterdir():
+            target = index_dir / f"{next_index_index}.csv";
+            if file.is_file():
+                shutil.move(str(file), str(target));
+                next_index_index += 1;
 
         with self.output().open("w") as f:
             f.write("ok\n");

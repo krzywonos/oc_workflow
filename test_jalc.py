@@ -416,31 +416,30 @@ class PrepareDoiOrcidIndex(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # index_download_uri = "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1";
+        index_download_uri = "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1";
 
-        # base_dir = Path(__file__).resolve().parent;
-        # download_path = base_dir / "dir/input/downloaded/doi_orcid_index/doi_orcid_index.tar.gz";
-        # extract_dir = base_dir / "dir/input/downloaded/doi_orcid_index";
-        # download_path.parent.mkdir(parents=True, exist_ok=True);
+        base_dir = Path(__file__).resolve().parent;
+        download_path = base_dir / "dir/input/downloaded/doi_orcid_index/doi_orcid_index.tar.gz";
+        extract_dir = base_dir / "dir/input/downloaded/doi_orcid_index";
+        download_path.parent.mkdir(parents=True, exist_ok=True);
 
-        # # Download the archive
-        # cmd = ["wget", "-O", str(download_path), index_download_uri];
-        # run(cmd, check=True);
+        # Download the archive
+        cmd = ["wget", "-O", str(download_path), index_download_uri];
+        run(cmd, check=True);
 
-        # # Extract only the CSV files from the nested folder inside the tar.gz
-        # with tarfile.open(download_path, "r:gz") as tar:
-        #     csv_members = [
-        #         m for m in tar.getmembers()
-        #         if m.name.endswith(".csv") and "/" in m.name  # skip any root-level stray files
-        #     ];
-        #     for member in csv_members:
-        #         # Flatten: extract each CSV directly into extract_dir (strip the parent folder)
-        #         member.name = Path(member.name).name;
-        #         tar.extract(member, path=extract_dir);
+        # Extract only the CSV files from the nested folder inside the tar.gz
+        with tarfile.open(download_path, "r:gz") as tar:
+            csv_members = [
+                m for m in tar.getmembers()
+                if m.name.endswith(".csv") and "/" in m.name  # skip any root-level stray files
+            ];
+            for member in csv_members:
+                # Flatten: extract each CSV directly into extract_dir (strip the parent folder)
+                member.name = Path(member.name).name;
+                tar.extract(member, path=extract_dir);
 
-        # # Clean up the archive
-        # download_path.unlink();
-        print("yeah not downloading ts now");
+        # Clean up the archive
+        download_path.unlink();
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -564,18 +563,14 @@ class PrepareJalc(luigi.Task):
         MM = f"{month:02d}";
 
         # download
+        jalc_download_uri = "https://japanlinkcenter.org/tech/rest/jalc_20250801.zip";
 
-        # jalc_download_uri = "https://japanlinkcenter.org/tech/rest/jalc_20250801.zip";
+        base_dir = Path(__file__).resolve().parent  # directory of this script;
+        output_path = base_dir / f"dir/input/downloaded/jalc/jalc-data-{YYYY}-{MM}.zip";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
 
-        # base_dir = Path(__file__).resolve().parent  # directory of this script;
-        # output_path = base_dir / f"dir/input/downloaded/jalc/jalc-data-{YYYY}-{MM}.zip";
-        # output_path.parent.mkdir(parents=True, exist_ok=True);
-
-        # cmd = ["wget", "-O", str(output_path), jalc_download_uri];
-        # run(cmd);
-
-
-
+        cmd = ["wget", "-O", str(output_path), jalc_download_uri];
+        run(cmd);
 
         # run redis in docker
         docker_rm(meta_redis_container);
@@ -583,7 +578,6 @@ class PrepareJalc(luigi.Task):
         wait_for_port("localhost", meta_redis_port);
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
 
-        
         project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
         dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc";
         dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
@@ -594,8 +588,8 @@ class PrepareJalc(luigi.Task):
         run(cmd, cwd=project_root);
 
         # delete downloaded original files 
-        # shutil.rmtree(dir_downloaded_jalc_location, ignore_errors=True);
-        # output_path.unlink(missing_ok=True);
+        shutil.rmtree(dir_downloaded_jalc_location, ignore_errors=True);
+        output_path.unlink(missing_ok=True);
 
         # move and rename files
         converted_dir = Path("dir/input/converted");
