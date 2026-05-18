@@ -1,54 +1,18 @@
-from datetime import datetime;
-from pathlib import Path;
-import subprocess;
+import csv
+from pathlib import Path
 
-def run(
-    cmd: list[str], 
-    **kwargs
-):
-    """
-    Execute a shell command and raise an error if it fails.
+input_path = Path("dir/input/index/0.csv")
+output_path = Path("dir/input/index/0_with_id.csv")
 
-    Parameters
-    ----------
-    cmd : list[str]
-        Command and arguments as a list of strings, e.g. ["docker", "ps", "-a"].
-    **kwargs :
-        Additional keyword arguments passed directly to `subprocess.run()`
-        (e.g., cwd, env, stdout, stderr).
+with input_path.open("r", encoding="utf-8", newline="") as f_in, \
+     output_path.open("w", encoding="utf-8", newline="") as f_out:
 
-    Returns
-    -------
-    subprocess.CompletedProcess
-        The completed process result object.
+    reader = csv.DictReader(f_in)
+    fieldnames = ["id"] + reader.fieldnames
 
-    Raises
-    ------
-    subprocess.CalledProcessError
-        If the command exits with a non-zero return code.
+    writer = csv.DictWriter(f_out, fieldnames=fieldnames, quoting=csv.QUOTE_ALL)
+    writer.writeheader()
 
-    Notes
-    -----
-    Prints the command before running it, prefixed with `$`, to provide
-    a shell-like echo of what’s being executed.
-    """
-    print("$", " ".join(cmd));
-    return subprocess.run(cmd, check=True, **kwargs);
-
-now = datetime.now();
-year = now.year;
-month = now.month - 1;
-if month == 0:
-    month = 12;
-    year -= 1;
-YYYY = str(year);
-MM = f"{month:02d}";
-token_path = Path("tokens/crossref.txt");
-token = token_path.read_text(encoding="utf-8").strip();
-base_dir = Path(__file__).resolve().parent  # directory of this script;
-output_path = base_dir / f"dir/input/downloaded/crossref-{YYYY}-{MM}.tar.gz";
-output_path.parent.mkdir(parents=True, exist_ok=True);
-url = f"https://api.crossref.org/snapshots/monthly/{YYYY}/{MM}/all.json.tar.gz";
-
-cmd = ["wget", f'--header={token}', "-O", str(output_path), url];
-run(cmd);
+    for i, row in enumerate(reader):
+        row["id"] = i
+        writer.writerow(row)

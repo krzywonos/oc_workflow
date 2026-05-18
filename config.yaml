@@ -23,7 +23,7 @@ blazegraph_container: "my-blazegraph"
 
 # PREPROCESSING
 preprocess_storage_type: "sparql" # can be "redis" or "sparql"
-preprocess_redis_port: "6379"
+preprocess_redis_port: "9669"
 preprocess_redis_db_number: "10"
 preprocess_sparql_endpoint: "localhost:3030/ds/sparql"
 
@@ -63,7 +63,7 @@ meta_redis_container: "redis"
 # default = "localhost"
 meta_redis_host: "localhost"
 # default = "6379"
-meta_redis_port: "6379" 
+meta_redis_port: "9669" 
 # default = "0"
 meta_redis_db: "0" 
 # default = 1
@@ -180,7 +180,7 @@ index_logging_verbose: 1
 
 # Redis data source info
 index_redis_host: 127.0.0.1
-index_redis_port: 6379
+index_redis_port: 9669
 index_redis_batch_size: 10000
 
 index_dump_output: ../oc_autoworkflow/dir/output/index

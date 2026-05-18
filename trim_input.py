@@ -35,10 +35,10 @@ def clean_meta_csv_file(csv_path: Path) -> None:
     csv_path.write_text(text, encoding="utf-8");
 
     # --- Phase 2: field-level trimming (fixes oc_validator extra_space) ---
-    df = pd.read_csv(csv_path, dtype=str);
+    df = pd.read_csv(csv_path, dtype=str, on_bad_lines='skip');
 
     # strip leading/trailing whitespace from *every* cell
-    df = df.applymap(lambda x: x.strip() if isinstance(x, str) else x);
+    df = df.map(lambda x: x.strip() if isinstance(x, str) else x);
 
     # also ensure column names are clean
     df.columns = [c.strip() for c in df.columns];
@@ -56,8 +56,8 @@ def clean_index_csv_file(csv_path: Path) -> None:
     csv_path.write_text(text, encoding="utf-8");
 
     # --- Phase 2: field-level trimming + force no quoting ---
-    df = pd.read_csv(csv_path, dtype=str);
-    df = df.applymap(lambda x: x.strip() if isinstance(x, str) else x);
+    df = pd.read_csv(csv_path, dtype=str, on_bad_lines='skip');
+    df = df.map(lambda x: x.strip() if isinstance(x, str) else x);
     df.columns = [c.strip() for c in df.columns];
 
     df.to_csv(csv_path, index=False, quoting=csv.QUOTE_NONE, escapechar="\\");

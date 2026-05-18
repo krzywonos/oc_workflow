@@ -3,6 +3,7 @@ import argparse;
 import ctypes;
 import json;
 import luigi;
+import math;
 import os;
 import pandas as pd;
 import platform;
@@ -329,8 +330,6 @@ def notify(title: str, message: str, success: bool = True):
     else:
         print(f"{title}: {message}");
 
-
-
 def clean_directory_except(
         base_dir: str | Path, 
         keep: list[str]
@@ -363,6 +362,25 @@ def clean_directory_except(
                 entry.unlink();
             except FileNotFoundError:
                 pass;
+
+def split_large_csvs(directory: Path, max_rows: int = 100_000, size_threshold_mb: int = 40):
+    for csv_file in sorted(directory.glob("*.csv")):
+        size_mb = csv_file.stat().st_size / (1024 * 1024);
+        if size_mb < size_threshold_mb:
+            continue;
+        
+        print(f"Splitting {csv_file.name} ({size_mb:.0f}MB)...");
+        df = pd.read_csv(csv_file, dtype=str, on_bad_lines='skip');
+        total_rows = len(df);
+        num_chunks = math.ceil(total_rows / max_rows);
+        
+        for i, start in enumerate(range(0, total_rows, max_rows)):
+            chunk = df.iloc[start:start + max_rows];
+            out_path = csv_file.parent / f"{csv_file.stem}_part{i}.csv";
+            chunk.to_csv(out_path, index=False);
+        
+        print(f"  Split into {num_chunks} parts, deleting original...");
+        csv_file.unlink();
 
 def load_config():
     """
@@ -870,6 +888,8 @@ class Preprocess(luigi.Task):
         cmd = ["python" "trim_input.py"];
         run(cmd);
 
+        split_large_csvs(Path("dir/input/meta"));
+
         # preprocess in sparql
         if(preprocess_storage_type == "sparql"):
             try:
@@ -902,8 +922,12 @@ class Preprocess(luigi.Task):
                 cmd = ["python", preprocess_dir, input_dir + "/meta", temp_dir + "/meta-preprocessed", "--storage-type", "sparql", "--sparql-endpoint", preprocess_sparql_endpoint];
                 run(cmd);
                 print("Input for meta preprocessed");
-                cmd = ["python", preprocess_dir, input_dir + "/index", temp_dir + "/index-preprocessed", "--storage-type", "sparql", "--sparql-endpoint", preprocess_sparql_endpoint];
-                run(cmd);
+                src = Path("dir/input/index");
+                dst = Path("dir/temp/index-preprocessed");
+                dst.mkdir(parents=True, exist_ok=True);
+
+                for f in src.glob("*.csv"):
+                    shutil.copy(str(f), str(dst / f.name));
                 print("Input for index preprocessed.");
             finally:
                 docker_rm(fuseki_container);
@@ -920,8 +944,12 @@ class Preprocess(luigi.Task):
                 cmd = ["python", preprocess_dir, input_dir + "/meta", temp_dir + "/meta-preprocessed", "--storage-type", "redis", "--redis-db", preprocess_redis_db_number];
                 run(cmd);
                 print("Input for meta preprocessed");
-                cmd = ["python", preprocess_dir, input_dir + "/index", temp_dir + "/index-preprocessed", "--storage-type", "redis", "--redis-db", preprocess_redis_db_number];
-                run(cmd);
+                src = Path("dir/input/index");
+                dst = Path("dir/temp/index-preprocessed");
+                dst.mkdir(parents=True, exist_ok=True);
+
+                for f in src.glob("*.csv"):
+                    shutil.copy(str(f), str(dst / f.name));
                 print("Input for index preprocessed.");
             finally:
                 docker_rm(redis_container);

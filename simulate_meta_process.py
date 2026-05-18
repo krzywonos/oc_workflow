@@ -13,6 +13,7 @@ PUBLISHER_MODE = "replace"  # "append" or "replace"
 br_counter = 1
 ra_counter = 1
 rp_counter = 1
+file_counter = 0;
 
 
 def format_br_id(counter):
@@ -80,19 +81,30 @@ def process_id(id_value):
 
 # --- main loop ---
 for file in INPUT_DIR.glob("*.csv"):
-    output_file = OUTPUT_DIR / f"output_{file.name}"
-
-    with file.open("r", encoding="utf-8", newline="") as f_in, \
-         output_file.open("w", encoding="utf-8", newline="") as f_out:
-
+    with file.open("r", encoding="utf-8", newline="") as f_in:
         reader = csv.DictReader(f_in)
-        writer = csv.DictWriter(f_out, fieldnames=reader.fieldnames)
+        fieldnames = reader.fieldnames
 
-        writer.writeheader()
+        chunk = []
+
+        def write_chunk(chunk):
+            global file_counter
+            output_file = OUTPUT_DIR / f"output_{file_counter}.csv"
+            with output_file.open("w", encoding="utf-8", newline="") as f_out:
+                writer = csv.DictWriter(f_out, fieldnames=fieldnames)
+                writer.writeheader()
+                writer.writerows(chunk)
+            file_counter += 1
 
         for row in reader:
             row["id"] = process_id(row["id"])
             row["author"] = process_author(row["author"])
             row["publisher"] = process_publisher(row["publisher"])
+            chunk.append(row)
 
-            writer.writerow(row)
+            if len(chunk) == 3000:
+                write_chunk(chunk)
+                chunk = []
+
+        if chunk:
+            write_chunk(chunk)
