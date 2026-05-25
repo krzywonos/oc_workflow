@@ -2,6 +2,7 @@
 import argparse;
 import ctypes;
 import email as emaillib;
+import gzip;
 import json;
 import imaplib;
 import luigi;
@@ -520,82 +521,102 @@ class PrepareDatacite(luigi.Task):
 
     def run(self):
         # downloading Datacite dump
-        # TODO: using Selenium with a headless Chrome version, go to https://datafiles.datacite.org/datafiles/public-2025
-        # TODO: put the value of the variable "email" in the form with id #email, then click the checkbox with id #accept_terms, and click the button with id #submit
-        # TODO: this will generate and send an actual email that contains a link in a line starting with "You can download the file here:"
-        # TODO: email and password to this email address will be in variables "email" and "password" respectively
 
         datacite_generate_email_uri = "https://datafiles.datacite.org/datafiles/public-2025";
-        email = "thehubipl@gmail.com";
-        password = "ixez fter xyyl ticg";
+        email = "";
+        password = "";
 
         # fill out and submit the datacite form
-        options = Options()
-        # options.add_argument("--headless")
-        options.add_argument("--no-sandbox")
-        options.add_argument("--disable-dev-shm-usage")
+        options = Options();
+        options.add_argument("--headless");
+        options.add_argument("--no-sandbox");
+        options.add_argument("--disable-dev-shm-usage");
 
-        driver = webdriver.Chrome(options=options)
+        driver = webdriver.Chrome(options=options);
         try:
-            driver.get(datacite_generate_email_uri)
-            wait = WebDriverWait(driver, 20)
+            driver.get(datacite_generate_email_uri);
+            wait = WebDriverWait(driver, 20);
 
-            wait.until(EC.presence_of_element_located((By.ID, "email"))).send_keys(email)
-            element = driver.find_element(By.ID, "accept_terms")
-            driver.execute_script("arguments[0].click();", element)
-            element = driver.find_element(By.ID, "submit")
-            driver.execute_script("arguments[0].click();", element)
-            print("Form submitted, waiting for email...")
-            time.sleep(30)
+            wait.until(EC.presence_of_element_located((By.ID, "email"))).send_keys(email);
+            element = driver.find_element(By.ID, "accept_terms");
+            driver.execute_script("arguments[0].click();", element);
+            element = driver.find_element(By.ID, "submit");
+            driver.execute_script("arguments[0].click();", element);
+            print("Processing form...");
+            time.sleep(30);
+            print("Form submitted, waiting for email...");
         finally:
-            driver.quit()
+            driver.quit();
 
         # wait for the email and extract the download link
-        time.sleep(60)  # give it time to arrive
+        time.sleep(60);  # give it time to arrive
 
-        mail = imaplib.IMAP4_SSL("imap.gmail.com")  # adjust if not Gmail
-        mail.login(email, password)
-        mail.select("inbox")
+        mail = imaplib.IMAP4_SSL("mail.gandi.net");
+        mail.login(email, password);
+        mail.select("inbox");
 
-        datacite_download_uri = ""
+        datacite_download_uri = "";
         for attempt in range(10):
-            _, message_ids = mail.search(None, '(UNSEEN SUBJECT "Datacite Public Data File")')
-            ids = message_ids[0].split()
+            _, message_ids = mail.search(None, '(UNSEEN SUBJECT "Datacite Public Data File")');
+            ids = message_ids[0].split();
             if ids:
-                _, msg_data = mail.fetch(ids[-1], "(RFC822)")
-                msg = emaillib.message_from_bytes(msg_data[0][1])
-                body = ""
+                _, msg_data = mail.fetch(ids[-1], "(RFC822)");
+                msg = emaillib.message_from_bytes(msg_data[0][1]);
+                body = "";
                 if msg.is_multipart():
                     for part in msg.walk():
                         if part.get_content_type() == "text/plain":
-                            body = part.get_payload(decode=True).decode()
-                            break
+                            body = part.get_payload(decode=True).decode();
+                            break;
                 else:
-                    body = msg.get_payload(decode=True).decode()
+                    body = msg.get_payload(decode=True).decode();
 
                 for line in body.splitlines():
                     if line.startswith("You can download the file here:"):
-                        datacite_download_uri = line.split(":", 1)[1].strip()
-                        break
+                        datacite_download_uri = line.split(":", 1)[1].strip();
+                        break;
                 if datacite_download_uri:
-                    break
+                    break;
 
-            print(f"Email not found yet, retrying ({attempt+1}/10)...")
-            time.sleep(30)
+            print(f"Email not found yet, retrying ({attempt+1}/10)...");
+            time.sleep(30);
 
-        mail.logout()
+        mail.logout();
 
         if not datacite_download_uri:
-            raise RuntimeError("Could not extract Datacite download URI from email")
+            raise RuntimeError("Could not extract Datacite download URI from email");
 
-        print(f"Got download URI: {datacite_download_uri}")
+        print(f"Got download URI: {datacite_download_uri}");
 
-        base_dir = Path(__file__).resolve().parent  # directory of this script;
-        output_path = base_dir / f"dir/input/downloaded/datacite/datacite.tar.gz";
+        base_dir = Path(__file__).resolve().parent;  # directory of this script;
+        output_path = base_dir / f"dir/input/downloaded/datacite/datacite.tar";
         output_path.parent.mkdir(parents=True, exist_ok=True);
 
         cmd = ["wget", "-O", str(output_path), datacite_download_uri];
         run(cmd);
+
+        tar_path = base_dir / "dir/input/downloaded/datacite/datacite.tar";
+        extract_dir = tar_path.parent;
+
+        with tarfile.open(tar_path, "r:") as tar:
+            for member in tar.getmembers():
+                if member.name.endswith(".jsonl.gz"):
+                    member_file = tar.extractfile(member);
+                    if member_file is None:
+                        continue;
+                    
+                    # decompress the inner .jsonl.gz
+                    with gzip.open(member_file, "rb") as gz:
+                        content = gz.read();
+                    
+                    # derive a unique name from the path to avoid collisions
+                    # e.g. dois/updated_2025-01/part_0001.jsonl.gz -> updated_2025-01_part_0001.jsonl
+                    parts = Path(member.name).parts;
+                    unique_name = "_".join(parts[1:]).replace(".gz", "");  # strip dois/ prefix and .gz
+                    out_path = extract_dir / unique_name;
+                    
+                    out_path.write_bytes(content);
+                    print(f"Extracted: {unique_name}");
 
         
         # run redis in docker
@@ -610,7 +631,7 @@ class PrepareDatacite(luigi.Task):
         dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
 
         # run ds converter on datacite
-        cmd = ["python", "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-v"];
+        cmd = ["python", "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-v", "-r"];
         run(cmd, cwd=project_root);
 
         # delete downloaded original files 
@@ -618,10 +639,10 @@ class PrepareDatacite(luigi.Task):
         # output_path.unlink(missing_ok=True);
 
         # move and rename files
-        converted_dir = Path("input/converted");
-        convertedcitations_dir = Path("input/converted_citations");
-        meta_dir = Path("input/meta");
-        index_dir = Path("input/index");
+        converted_dir = Path("dir/input/converted");
+        convertedcitations_dir = Path("dir/input/converted_citations");
+        meta_dir = Path("dir/input/meta");
+        index_dir = Path("dir/input/index");
 
         meta_dir.mkdir(parents=True, exist_ok=True);
         index_dir.mkdir(parents=True, exist_ok=True);
@@ -629,8 +650,8 @@ class PrepareDatacite(luigi.Task):
         existing_indices_meta = [];
         existing_indices_index = [];
 
-        for file in meta_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
+        for file in meta_dir.glob("*_subject.csv"):
+            match = re.match(r"(\d+)_subject\.csv$", file.name);
             if match:
                 existing_indices_meta.append(int(match.group(1)));
         
@@ -796,7 +817,7 @@ class Validation(luigi.Task):
             # snapshot "before"
             before = set(sorted(meta_val_dir.glob("out_validate_meta*.json")));
 
-        #     # run validator
+            # run validator
             if validation_type == 0:
                 v = Validator(str(file), str(meta_val_dir));
             elif validation_type == 1:
@@ -809,12 +830,12 @@ class Validation(luigi.Task):
 
             time.sleep(0.05);
 
-        #     # detect the JSON that appeared
+            # detect the JSON that appeared
             after = sorted(meta_val_dir.glob("out_validate_meta*.json"));
             new_jsons = [p for p in after if p not in before];
             json_path = max(new_jsons, key=lambda p: p.stat().st_mtime) if new_jsons else None;
 
-        #     # parse bad rows from JSON
+            # parse bad rows from JSON
             bad_rows = set();
             if json_path and json_path.exists():
                 try:
@@ -1161,13 +1182,13 @@ if __name__ == "__main__":
     tasks_to_run = [
         PrepareDoiOrcidIndex(),
         PrepareDatacite(),
-        #Preprocess(),
-        #Validation(),
-        #OCMetaCsv(),
-        #Meta2Redis(),
-        #OCIndexCNC(),
-        #OCIndexCits2Redis(),
-        #OCIndexDump()
+        Preprocess(),
+        Validation(),
+        OCMetaCsv(),
+        Meta2Redis(),
+        OCIndexCNC(),
+        OCIndexCits2Redis(),
+        OCIndexDump()
     ];
 
     try:
