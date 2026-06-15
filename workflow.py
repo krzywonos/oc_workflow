@@ -1,7 +1,10 @@
 # IMPORTS
 import argparse;
 import ctypes;
+import email as emaillib;
+import gzip;
 import json;
+import imaplib;
 import luigi;
 import math;
 import os;
@@ -21,6 +24,11 @@ from oc_validator.main import Validator;
 from pathlib import Path;
 from ruamel.yaml import YAML;
 from ruamel.yaml.comments import CommentedMap;
+from selenium import webdriver;
+from selenium.webdriver.common.by import By;
+from selenium.webdriver.chrome.options import Options;
+from selenium.webdriver.support.ui import WebDriverWait;
+from selenium.webdriver.support import expected_conditions as EC;
 from typing import Callable;
 from urllib.parse import urlparse;
  
@@ -571,12 +579,175 @@ class PrepareDatacite(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # TODO: write the entire task:
-        # open the browser, input contact@opencitations.net, ask for the link, receive the email with the link
-        # download the dump using wget, unpack the dump to correct location
-        # run ocdsconverter on the dump
-        # delete the packed and unpacked dump
-        # move the results
+        # downloading Datacite dump
+
+        datacite_generate_email_uri = "https://datafiles.datacite.org/datafiles/public-2025";
+        email = "";
+        password = "";
+
+        base_dir = Path(__file__).resolve().parent;  # directory of this script;
+        output_path = base_dir / f"dir/input/downloaded/datacite/datacite.tar";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
+
+        max_retries = 3
+        download_success = False
+        output_path = base_dir / "dir/input/downloaded/datacite/datacite.tar"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        for attempt in range(1, max_retries + 1):
+            print(f"--- Download attempt {attempt}/{max_retries} ---")
+
+            # fill out and submit the datacite form
+            options = Options()
+            options.add_argument("--headless")
+            options.add_argument("--no-sandbox")
+            options.add_argument("--disable-dev-shm-usage")
+
+            driver = webdriver.Chrome(options=options)
+            try:
+                driver.get(datacite_generate_email_uri)
+                wait = WebDriverWait(driver, 20)
+
+                wait.until(EC.presence_of_element_located((By.ID, "email"))).send_keys(email)
+                element = driver.find_element(By.ID, "accept_terms")
+                driver.execute_script("arguments[0].click();", element)
+                element = driver.find_element(By.ID, "submit")
+                driver.execute_script("arguments[0].click();", element)
+                print("Processing form...")
+                time.sleep(30)
+                print("Form submitted, waiting for email...")
+            finally:
+                driver.quit()
+
+            # wait for the email and extract the download link
+            time.sleep(60)
+
+            mail = imaplib.IMAP4_SSL("mail.gandi.net")
+            mail.login(email, password)
+            mail.select("inbox")
+
+            datacite_download_uri = ""
+            for email_attempt in range(10):
+                _, message_ids = mail.search(None, '(UNSEEN SUBJECT "Datacite Public Data File")')
+                ids = message_ids[0].split()
+                if ids:
+                    _, msg_data = mail.fetch(ids[-1], "(RFC822)")
+                    msg = emaillib.message_from_bytes(msg_data[0][1])
+                    body = ""
+                    if msg.is_multipart():
+                        for part in msg.walk():
+                            if part.get_content_type() == "text/plain":
+                                body = part.get_payload(decode=True).decode()
+                                break
+                    else:
+                        body = msg.get_payload(decode=True).decode()
+
+                    for line in body.splitlines():
+                        if line.startswith("You can download the file here:"):
+                            datacite_download_uri = line.split(":", 1)[1].strip()
+                            break
+                    if datacite_download_uri:
+                        break
+
+                print(f"Email not found yet, retrying ({email_attempt+1}/10)...")
+                time.sleep(30)
+
+            mail.logout()
+
+            if not datacite_download_uri:
+                print("Could not extract Datacite download URI from email, retrying whole process...")
+                continue
+
+            print(f"Got download URI: {datacite_download_uri}")
+
+            cmd = ["wget", "-O", str(output_path), datacite_download_uri]
+            result = run(cmd)
+
+            if result.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0:
+                download_success = True
+                break
+            else:
+                print("Download failed (connection issue or expired token), retrying whole process...")
+
+        tar_path = base_dir / "dir/input/downloaded/datacite/datacite.tar";
+        extract_dir = tar_path.parent;
+
+        with tarfile.open(tar_path, "r:") as tar:
+            for member in tar.getmembers():
+                if member.name.endswith(".jsonl.gz"):
+                    member_file = tar.extractfile(member);
+                    if member_file is None:
+                        continue;
+                    
+                    # decompress the inner .jsonl.gz
+                    with gzip.open(member_file, "rb") as gz:
+                        content = gz.read();
+                    
+                    # derive a unique name from the path to avoid collisions
+                    # e.g. dois/updated_2025-01/part_0001.jsonl.gz -> updated_2025-01_part_0001.jsonl
+                    parts = Path(member.name).parts;
+                    unique_name = "_".join(parts[1:]).replace(".gz", "");  # strip dois/ prefix and .gz
+                    out_path = extract_dir / unique_name;
+                    
+                    out_path.write_bytes(content);
+                    print(f"Extracted: {unique_name}");
+
+        
+        # run redis in docker
+        docker_rm(meta_redis_container);
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        dir_downloaded_datacite_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "datacite";
+        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
+        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
+
+        # run ds converter on datacite
+        cmd = ["python", "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "--no-ror-api", "--no-viaf-api", "--no-wikidata-api", "--no-crossref-api", "-v", "-r"];
+        run(cmd, cwd=project_root);
+
+        # delete downloaded original files 
+        shutil.rmtree(dir_downloaded_datacite_location, ignore_errors=True);
+
+        # move and rename files
+        converted_dir = Path("dir/input/converted");
+        convertedcitations_dir = Path("dir/input/converted_citations");
+        meta_dir = Path("dir/input/meta");
+        index_dir = Path("dir/input/index");
+
+        meta_dir.mkdir(parents=True, exist_ok=True);
+        index_dir.mkdir(parents=True, exist_ok=True);
+
+        existing_indices_meta = [];
+        existing_indices_index = [];
+
+        for file in meta_dir.glob("*_subject.csv"):
+            match = re.match(r"(\d+)_subject\.csv$", file.name);
+            if match:
+                existing_indices_meta.append(int(match.group(1)));
+        
+        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
+        
+        for file in index_dir.glob("*.csv"):
+            match = re.match(r"(\d+)\.csv$", file.name);
+            if match:
+                existing_indices_index.append(int(match.group(1)));
+        
+        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
+
+        for file in converted_dir.iterdir():
+            target = meta_dir / f"{next_index_meta}.csv";
+            if file.is_file():
+                shutil.move(str(file), str(target));
+                next_index_meta += 1;
+        
+        for file in convertedcitations_dir.iterdir():
+            target = index_dir / f"{next_index_index}.csv";
+            if file.is_file():
+                shutil.move(str(file), str(target));
+                next_index_index += 1;
 
         with self.output().open("w") as f:
             f.write("ok\n");
