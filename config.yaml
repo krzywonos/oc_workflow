@@ -1,4 +1,5 @@
 # DIRECTORIES
+oc_ds_converter_dir: "../oc_ds_converter/oc_ds_converter"
 preprocess_dir: "../oc_meta/oc_meta/run/meta/preprocess_input.py"
 oc_virtuoso_utilities_dir: "../virtuoso_utilities/virtuoso_utilities"
 oc_meta_dir: "../oc_meta/oc_meta/run/meta_process.py"
@@ -22,11 +23,19 @@ blazegraph_container: "my-blazegraph"
 
 
 # PREPROCESSING
-preprocess_storage_type: "sparql" # can be "redis" or "sparql"
+preprocess_storage_type: "redis" # can be "redis" or "sparql"
 preprocess_redis_port: "9669"
 preprocess_redis_db_number: "10"
 preprocess_sparql_endpoint: "localhost:3030/ds/sparql"
 
+# OC_DS_CONVERTER
+index_download_uri: "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1"
+crossref_download_uri: "https://api.crossref.org/snapshots/monthly/{YYYY}/{MM}/all.json.tar.gz"
+datacite_generate_email_uri: "https://datafiles.datacite.org/datafiles/public-2025"
+jalc_download_uri: "https://japanlinkcenter.org/tech/rest/jalc_20250801.zip"
+pubmed_download_uri: "https://nih.figshare.com/ndownloader/articles/31920609/versions/1"
+openaire_download_uri_1: "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1"
+openaire_download_uri_2: "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1"
 
 # VALIDATION
 

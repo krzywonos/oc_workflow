@@ -112,6 +112,14 @@ index_service = None;
 index_cnc_processes = None;
 index_date = None;
 index_dumpindex_workers = None;
+oc_ds_converter_dir = None;
+index_download_uri = None;
+crossref_download_uri = None;
+datacite_generate_email_uri = None;
+jalc_download_uri = None;
+pubmed_download_uri = None;
+openaire_download_uri_1 = None;
+openaire_download_uri_2 = None;
 
 # HELPERS
 def wait_for_port(
@@ -442,29 +450,29 @@ class PrepareDoiOrcidIndex(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        index_download_uri = "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1";
+        # index_download_uri = "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1";
 
         base_dir = Path(__file__).resolve().parent;
         download_path = base_dir / "dir/input/downloaded/doi_orcid_index/doi_orcid_index.tar.gz";
         extract_dir = base_dir / "dir/input/downloaded/doi_orcid_index";
         download_path.parent.mkdir(parents=True, exist_ok=True);
 
-        # Download the archive
+        # download the archive
         cmd = ["wget", "-O", str(download_path), index_download_uri];
         run(cmd, check=True);
 
-        # Extract only the CSV files from the nested folder inside the tar.gz
+        # extract only the CSV files from the nested folder inside the tar.gz
         with tarfile.open(download_path, "r:gz") as tar:
             csv_members = [
                 m for m in tar.getmembers()
                 if m.name.endswith(".csv") and "/" in m.name  # skip any root-level stray files
             ];
             for member in csv_members:
-                # Flatten: extract each CSV directly into extract_dir (strip the parent folder)
+                # flatten: extract each CSV directly into extract_dir (strip the parent folder)
                 member.name = Path(member.name).name;
                 tar.extract(member, path=extract_dir);
 
-        # Clean up the archive
+        # clean up the archive
         download_path.unlink();
 
         with self.output().open("w") as f:
@@ -494,7 +502,8 @@ class PrepareCrossref(luigi.Task):
         base_dir = Path(__file__).resolve().parent  # directory of this script;
         output_path = base_dir / f"dir/input/downloaded/crossref-{YYYY}-{MM}.tar.gz";
         output_path.parent.mkdir(parents=True, exist_ok=True);
-        url = f"https://api.crossref.org/snapshots/monthly/{YYYY}/{MM}/all.json.tar.gz";
+        #url = f"https://api.crossref.org/snapshots/monthly/{YYYY}/{MM}/all.json.tar.gz";
+        url = crossref_download_uri.format(YYYY=YYYY, MM=MM);
 
         cmd = ["wget", f'--header={token}', "-O", str(output_path), url];
         run(cmd);
@@ -515,7 +524,8 @@ class PrepareCrossref(luigi.Task):
         YYYY = str(year);
         MM = f"{month:02d}";
         crossref_dump = f"dir/input/downloaded/crossref/crossref-data-{YYYY}-{MM}.tar.gz";
-        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        project_root = oc_ds_converter_dir;
         dir_downloaded_crossref_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "crossref" / f"crossref-data-{YYYY}-{MM}";
         dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
         dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
@@ -526,7 +536,6 @@ class PrepareCrossref(luigi.Task):
 
         # delete downloaded original files 
         shutil.rmtree(dir_downloaded_crossref_location, ignore_errors=True);
-        output_path.unlink(missing_ok=True);
 
         # move and rename files
         converted_dir = Path("dir/input/converted");
@@ -581,93 +590,101 @@ class PrepareDatacite(luigi.Task):
     def run(self):
         # downloading Datacite dump
 
-        datacite_generate_email_uri = "https://datafiles.datacite.org/datafiles/public-2025";
+        # datacite_generate_email_uri = "https://datafiles.datacite.org/datafiles/public-2025";
+
         email = "";
         password = "";
+        imap = "";
+
+        with open("tokens/email.txt", "r", encoding="utf-8") as f:
+            lines = f.read().splitlines();
+            email = lines[0].strip();
+            password = lines[1].strip();
+            imap = lines[2].strip();
 
         base_dir = Path(__file__).resolve().parent;  # directory of this script;
         output_path = base_dir / f"dir/input/downloaded/datacite/datacite.tar";
         output_path.parent.mkdir(parents=True, exist_ok=True);
 
-        max_retries = 3
-        download_success = False
-        output_path = base_dir / "dir/input/downloaded/datacite/datacite.tar"
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        max_retries = 3;
+        download_success = False;
+        output_path = base_dir / "dir/input/downloaded/datacite/datacite.tar";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
 
         for attempt in range(1, max_retries + 1):
-            print(f"--- Download attempt {attempt}/{max_retries} ---")
+            print(f"--- Download attempt {attempt}/{max_retries} ---");
 
             # fill out and submit the datacite form
-            options = Options()
-            options.add_argument("--headless")
-            options.add_argument("--no-sandbox")
-            options.add_argument("--disable-dev-shm-usage")
+            options = Options();
+            options.add_argument("--headless");
+            options.add_argument("--no-sandbox");
+            options.add_argument("--disable-dev-shm-usage");
 
-            driver = webdriver.Chrome(options=options)
+            driver = webdriver.Chrome(options=options);
             try:
-                driver.get(datacite_generate_email_uri)
-                wait = WebDriverWait(driver, 20)
+                driver.get(datacite_generate_email_uri);
+                wait = WebDriverWait(driver, 20);
 
-                wait.until(EC.presence_of_element_located((By.ID, "email"))).send_keys(email)
-                element = driver.find_element(By.ID, "accept_terms")
-                driver.execute_script("arguments[0].click();", element)
-                element = driver.find_element(By.ID, "submit")
-                driver.execute_script("arguments[0].click();", element)
-                print("Processing form...")
-                time.sleep(30)
-                print("Form submitted, waiting for email...")
+                wait.until(EC.presence_of_element_located((By.ID, "email"))).send_keys(email);
+                element = driver.find_element(By.ID, "accept_terms");
+                driver.execute_script("arguments[0].click();", element);
+                element = driver.find_element(By.ID, "submit");
+                driver.execute_script("arguments[0].click();", element);
+                print("Processing form...");
+                time.sleep(30);
+                print("Form submitted, waiting for email...");
             finally:
-                driver.quit()
+                driver.quit();
 
             # wait for the email and extract the download link
-            time.sleep(60)
+            time.sleep(60);
 
-            mail = imaplib.IMAP4_SSL("mail.gandi.net")
-            mail.login(email, password)
-            mail.select("inbox")
+            mail = imaplib.IMAP4_SSL(imap);
+            mail.login(email, password);
+            mail.select("inbox");
 
             datacite_download_uri = ""
             for email_attempt in range(10):
-                _, message_ids = mail.search(None, '(UNSEEN SUBJECT "Datacite Public Data File")')
-                ids = message_ids[0].split()
+                _, message_ids = mail.search(None, '(UNSEEN SUBJECT "Datacite Public Data File")');
+                ids = message_ids[0].split();
                 if ids:
-                    _, msg_data = mail.fetch(ids[-1], "(RFC822)")
-                    msg = emaillib.message_from_bytes(msg_data[0][1])
-                    body = ""
+                    _, msg_data = mail.fetch(ids[-1], "(RFC822)");
+                    msg = emaillib.message_from_bytes(msg_data[0][1]);
+                    body = "";
                     if msg.is_multipart():
                         for part in msg.walk():
                             if part.get_content_type() == "text/plain":
-                                body = part.get_payload(decode=True).decode()
-                                break
+                                body = part.get_payload(decode=True).decode();
+                                break;
                     else:
-                        body = msg.get_payload(decode=True).decode()
+                        body = msg.get_payload(decode=True).decode();
 
                     for line in body.splitlines():
                         if line.startswith("You can download the file here:"):
-                            datacite_download_uri = line.split(":", 1)[1].strip()
-                            break
+                            datacite_download_uri = line.split(":", 1)[1].strip();
+                            break;
                     if datacite_download_uri:
-                        break
+                        break;
 
-                print(f"Email not found yet, retrying ({email_attempt+1}/10)...")
-                time.sleep(30)
+                print(f"Email not found yet, retrying ({email_attempt+1}/10)...");
+                time.sleep(30);
 
-            mail.logout()
+            mail.logout();
 
             if not datacite_download_uri:
-                print("Could not extract Datacite download URI from email, retrying whole process...")
-                continue
+                print("Could not extract Datacite download URI from email, retrying whole process...");
+                continue;
 
-            print(f"Got download URI: {datacite_download_uri}")
+            print(f"Got download URI: {datacite_download_uri}");
 
-            cmd = ["wget", "-O", str(output_path), datacite_download_uri]
-            result = run(cmd)
+            cmd = ["wget", "-O", str(output_path), datacite_download_uri];
+            result = run(cmd);
 
             if result.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0:
-                download_success = True
-                break
+                download_success = True;
+                break;
             else:
-                print("Download failed (connection issue or expired token), retrying whole process...")
+                print("Download failed (connection issue or expired token), retrying whole process...");
 
         tar_path = base_dir / "dir/input/downloaded/datacite/datacite.tar";
         extract_dir = tar_path.parent;
@@ -699,7 +716,8 @@ class PrepareDatacite(luigi.Task):
         wait_for_port("localhost", meta_redis_port);
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
 
-        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        project_root = oc_ds_converter_dir;
         dir_downloaded_datacite_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "datacite";
         dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
         dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
@@ -771,7 +789,7 @@ class PrepareJalc(luigi.Task):
         YYYY = str(year);
         MM = f"{month:02d}";
 
-        jalc_download_uri = "https://japanlinkcenter.org/tech/rest/jalc_20250801.zip";
+        # jalc_download_uri = "https://japanlinkcenter.org/tech/rest/jalc_20250801.zip";
 
         base_dir = Path(__file__).resolve().parent  # directory of this script;
         output_path = base_dir / f"dir/input/downloaded/jalc/jalc-data-{YYYY}-{MM}.zip";
@@ -787,7 +805,8 @@ class PrepareJalc(luigi.Task):
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
 
         
-        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        project_root = oc_ds_converter_dir;
         dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc" / f"jalc-data-{YYYY}-{MM}";
         dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
         dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
@@ -798,7 +817,6 @@ class PrepareJalc(luigi.Task):
 
         # delete downloaded original files 
         shutil.rmtree(dir_downloaded_jalc_location, ignore_errors=True);
-        output_path.unlink(missing_ok=True);
 
         # move and rename files
         converted_dir = Path("dir/input/converted");
@@ -860,7 +878,7 @@ class PreparePubmed(luigi.Task):
         YYYY = str(year);
         MM = f"{month:02d}";
 
-        pubmed_download_uri = "https://nih.figshare.com/ndownloader/articles/31920609/versions/1";
+        # pubmed_download_uri = "https://nih.figshare.com/ndownloader/articles/31920609/versions/1";
 
         base_dir = Path(__file__).resolve().parent  # directory of this script;
         output_path = base_dir / f"dir/input/downloaded/pubmed/pubmed-data-{YYYY}-{MM}.zip";
@@ -876,7 +894,8 @@ class PreparePubmed(luigi.Task):
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
 
         
-        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        project_root = oc_ds_converter_dir;
         dir_downloaded_pubmed_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "pubmed" / f"pubmed-data-{YYYY}-{MM}";
         dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
         dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
@@ -887,7 +906,6 @@ class PreparePubmed(luigi.Task):
 
         # delete downloaded original files 
         shutil.rmtree(dir_downloaded_pubmed_location, ignore_errors=True);
-        output_path.unlink(missing_ok=True);
 
         # move and rename files
         converted_dir = Path("dir/input/converted");
@@ -949,8 +967,8 @@ class PrepareOpenaire(luigi.Task):
         YYYY = str(year);
         MM = f"{month:02d}";
 
-        openaire_download_uri_1 = "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1";
-        openaire_download_uri_2 = "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1";
+        # openaire_download_uri_1 = "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1";
+        # openaire_download_uri_2 = "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1";
 
         base_dir = Path(__file__).resolve().parent  # directory of this script;
         output_path_1 = base_dir / f"dir/input/downloaded/pubmed/openaire1.tar";
@@ -969,9 +987,9 @@ class PrepareOpenaire(luigi.Task):
         run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
         wait_for_port("localhost", meta_redis_port);
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
         
-        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
+        project_root = oc_ds_converter_dir;
         dir_downloaded_openaire_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "openaire";
         dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
         dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
@@ -982,8 +1000,6 @@ class PrepareOpenaire(luigi.Task):
 
         # delete downloaded original files 
         shutil.rmtree(dir_downloaded_openaire_location, ignore_errors=True);
-        output_path_1.unlink(missing_ok=True);
-        output_path_2.unlink(missing_ok=True);
 
         # move and rename files
         converted_dir = Path("dir/input/converted");
@@ -1036,7 +1052,7 @@ class PrepareZotero(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # TODO: ask Arca what I'm supposed to do with this at the next meeting
+        # TODO: ask what I'm supposed to do with this - supposedly it can be used for crowdsourcing
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -1538,22 +1554,22 @@ if __name__ == "__main__":
     tasks_to_run = [
         PrepareDoiOrcidIndex(),
         #PrepareCrossref(),
-        PrepareJalc(),
+        #PrepareJalc(),
         #PrepareDatacite(),
         #PreparePubmed(),
         #PrepareOpenaire(),
         #PrepareZotero(),
         Preprocess(),
         Validation(),
-        # DatabaseSwitchOn(),
-        # OCMeta(),
+        #DatabaseSwitchOn(),
+        #OCMeta(),
         OCMetaCsv(),
         Meta2Redis(),
         OCIndexCNC(),
         OCIndexCits2Redis(),
         OCIndexDump()#,
-        # VirtuosoDump(),
-        # CleanUp()
+        #VirtuosoDump(),
+        #CleanUp()
     ];
 
     try:
