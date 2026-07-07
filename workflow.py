@@ -438,6 +438,91 @@ def load_config():
 
     print("Loaded config keys:", ", ".join(sorted(cfg.keys())));
 
+def move_converted_files():
+    converted_dir = Path("dir/input/converted");
+    convertedcitations_dir = Path("dir/input/converted_citations");
+    meta_dir = Path("dir/input/meta");
+    index_dir = Path("dir/input/index");
+
+    meta_dir.mkdir(parents=True, exist_ok=True);
+    index_dir.mkdir(parents=True, exist_ok=True);
+
+    existing_indices_meta = [];
+    existing_indices_index = [];
+
+    for file in meta_dir.glob("*.csv"):
+        match = re.match(r"(\d+)\.csv$", file.name);
+        if match:
+            existing_indices_meta.append(int(match.group(1)));
+    
+    next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
+    
+    for file in index_dir.glob("*.csv"):
+        match = re.match(r"(\d+)\.csv$", file.name);
+        if match:
+            existing_indices_index.append(int(match.group(1)));
+    
+    next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
+
+    for file in converted_dir.iterdir():
+        target = meta_dir / f"{next_index_meta}.csv";
+        if file.is_file() and file.suffix == ".csv":
+            shutil.move(str(file), str(target));
+            next_index_meta += 1;
+    
+    for file in convertedcitations_dir.iterdir():
+        target = index_dir / f"{next_index_index}.csv";
+        if file.is_file() and file.suffix == ".csv":
+            shutil.move(str(file), str(target));
+            next_index_index += 1;
+
+def run_oc_ds_converter(source: str):
+    now = datetime.now();
+    year = now.year;
+    month = now.month - 1;
+    if month == 0:
+        month = 12;
+        year -= 1;
+    YYYY = str(year);
+    MM = f"{month:02d}";
+
+    # run redis in docker
+    docker_rm(meta_redis_container);
+    run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
+    wait_for_port("localhost", meta_redis_port);
+    print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+    project_root = oc_ds_converter_dir;
+    dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
+    dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
+
+    if source == "crossref":
+        # run ds converter on crossref
+        dir_downloaded_crossref_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "crossref" / f"crossref-data-{YYYY}-{MM}";
+        cmd = ["python", "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+
+    if source == "datacite":
+        dir_downloaded_datacite_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "datacite";
+        # run ds converter on datacite
+        cmd = ["python", "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "--no-ror-api", "--no-viaf-api", "--no-wikidata-api", "--no-crossref-api", "-v", "-r"];
+
+    if source == "jalc":
+        dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc" / f"jalc-data";
+        cmd = ["python", "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+
+    if source == "pubmed":
+        dir_downloaded_pubmed_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "pubmed" / f"pubmed-data";
+        cmd = ["python", "-m", "oc_ds_converter.run.pubmed_process", "-ja", str(dir_downloaded_pubmed_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+
+    if source == "openaire":
+        dir_downloaded_openaire_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "openaire";
+        cmd = ["python", "-m", "oc_ds_converter.run.openaire_process", "-cf", str(dir_downloaded_openaire_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-v"];
+
+    if source == "zotero":
+        print()
+
+    run(cmd, cwd=project_root);
+
 # LUIGI TASKS
 
 class PrepareDoiOrcidIndex(luigi.Task):
@@ -502,78 +587,19 @@ class PrepareCrossref(luigi.Task):
         base_dir = Path(__file__).resolve().parent  # directory of this script;
         output_path = base_dir / f"dir/input/downloaded/crossref-{YYYY}-{MM}.tar.gz";
         output_path.parent.mkdir(parents=True, exist_ok=True);
-        #url = f"https://api.crossref.org/snapshots/monthly/{YYYY}/{MM}/all.json.tar.gz";
         url = crossref_download_uri.format(YYYY=YYYY, MM=MM);
 
         cmd = ["wget", f'--header={token}', "-O", str(output_path), url];
         run(cmd);
 
-        # TODO write a script calling oc_ds_converter/run/crossref_process.py on downloaded crossref dump
-        # run redis in docker
-        docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
-        now = datetime.now();
-        year = now.year;
-        month = now.month - 1;
-        if month == 0:
-            month = 12;
-            year -= 1;
-        YYYY = str(year);
-        MM = f"{month:02d}";
-        crossref_dump = f"dir/input/downloaded/crossref/crossref-data-{YYYY}-{MM}.tar.gz";
-        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
-        project_root = oc_ds_converter_dir;
-        dir_downloaded_crossref_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "crossref" / f"crossref-data-{YYYY}-{MM}";
-        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
-        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
-
-        # run ds converter on crossref
-        cmd = ["python", "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
-        run(cmd, cwd=project_root);
-
+        run_oc_ds_converter("crossref");
+        
         # delete downloaded original files 
+        dir_downloaded_crossref_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "crossref";
         shutil.rmtree(dir_downloaded_crossref_location, ignore_errors=True);
 
         # move and rename files
-        converted_dir = Path("dir/input/converted");
-        convertedcitations_dir = Path("dir/input/converted_citations");
-        meta_dir = Path("dir/input/meta");
-        index_dir = Path("dir/input/index");
-
-        meta_dir.mkdir(parents=True, exist_ok=True);
-        index_dir.mkdir(parents=True, exist_ok=True);
-
-        existing_indices_meta = [];
-        existing_indices_index = [];
-
-        for file in meta_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_meta.append(int(match.group(1)));
-        
-        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
-        
-        for file in index_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_index.append(int(match.group(1)));
-        
-        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
-
-        for file in converted_dir.iterdir():
-            target = meta_dir / f"{next_index_meta}.csv";
-            if file.is_file() and file.suffix == ".csv":
-                shutil.move(str(file), str(target));
-                next_index_meta += 1;
-        
-        for file in convertedcitations_dir.iterdir():
-            target = index_dir / f"{next_index_index}.csv";
-            if file.is_file() and file.suffix == ".csv":
-                shutil.move(str(file), str(target));
-                next_index_index += 1;
+        move_converted_files();
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -709,63 +735,14 @@ class PrepareDatacite(luigi.Task):
                     out_path.write_bytes(content);
                     print(f"Extracted: {unique_name}");
 
-        
-        # run redis in docker
-        docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
-        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
-        project_root = oc_ds_converter_dir;
-        dir_downloaded_datacite_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "datacite";
-        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
-        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
-
-        # run ds converter on datacite
-        cmd = ["python", "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "--no-ror-api", "--no-viaf-api", "--no-wikidata-api", "--no-crossref-api", "-v", "-r"];
-        run(cmd, cwd=project_root);
+        run_oc_ds_converter("datacite");
 
         # delete downloaded original files 
+        dir_downloaded_datacite_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "datacite";
         shutil.rmtree(dir_downloaded_datacite_location, ignore_errors=True);
 
         # move and rename files
-        converted_dir = Path("dir/input/converted");
-        convertedcitations_dir = Path("dir/input/converted_citations");
-        meta_dir = Path("dir/input/meta");
-        index_dir = Path("dir/input/index");
-
-        meta_dir.mkdir(parents=True, exist_ok=True);
-        index_dir.mkdir(parents=True, exist_ok=True);
-
-        existing_indices_meta = [];
-        existing_indices_index = [];
-
-        for file in meta_dir.glob("*_subject.csv"):
-            match = re.match(r"(\d+)_subject\.csv$", file.name);
-            if match:
-                existing_indices_meta.append(int(match.group(1)));
-        
-        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
-        
-        for file in index_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_index.append(int(match.group(1)));
-        
-        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
-
-        for file in converted_dir.iterdir():
-            target = meta_dir / f"{next_index_meta}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_meta += 1;
-        
-        for file in convertedcitations_dir.iterdir():
-            target = index_dir / f"{next_index_index}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_index += 1;
+        move_converted_files();
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -780,81 +757,21 @@ class PrepareJalc(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        now = datetime.now();
-        year = now.year;
-        month = now.month - 1;
-        if month == 0:
-            month = 12;
-            year -= 1;
-        YYYY = str(year);
-        MM = f"{month:02d}";
-
-        # jalc_download_uri = "https://japanlinkcenter.org/tech/rest/jalc_20250801.zip";
-
         base_dir = Path(__file__).resolve().parent  # directory of this script;
-        output_path = base_dir / f"dir/input/downloaded/jalc/jalc-data-{YYYY}-{MM}.zip";
+        output_path = base_dir / f"dir/input/downloaded/jalc/jalc-data.zip";
         output_path.parent.mkdir(parents=True, exist_ok=True);
 
         cmd = ["wget", "-O", str(output_path), jalc_download_uri];
         run(cmd);
 
-        # run redis in docker
-        docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
-        
-        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
-        project_root = oc_ds_converter_dir;
-        dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc" / f"jalc-data-{YYYY}-{MM}";
-        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
-        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
-
-        # run ds converter on jalc
-        cmd = ["python", "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
-        run(cmd, cwd=project_root);
+        run_oc_ds_converter("jalc");
 
         # delete downloaded original files 
+        dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc";
         shutil.rmtree(dir_downloaded_jalc_location, ignore_errors=True);
 
         # move and rename files
-        converted_dir = Path("dir/input/converted");
-        convertedcitations_dir = Path("dir/input/converted_citations");
-        meta_dir = Path("dir/input/meta");
-        index_dir = Path("dir/input/index");
-
-        meta_dir.mkdir(parents=True, exist_ok=True);
-        index_dir.mkdir(parents=True, exist_ok=True);
-
-        existing_indices_meta = [];
-        existing_indices_index = [];
-
-        for file in meta_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_meta.append(int(match.group(1)));
-        
-        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
-        
-        for file in index_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_index.append(int(match.group(1)));
-        
-        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
-
-        for file in converted_dir.iterdir():
-            target = meta_dir / f"{next_index_meta}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_meta += 1;
-        
-        for file in convertedcitations_dir.iterdir():
-            target = index_dir / f"{next_index_index}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_index += 1;
+        move_converted_files();
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -869,81 +786,21 @@ class PreparePubmed(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        now = datetime.now();
-        year = now.year;
-        month = now.month - 1;
-        if month == 0:
-            month = 12;
-            year -= 1;
-        YYYY = str(year);
-        MM = f"{month:02d}";
-
-        # pubmed_download_uri = "https://nih.figshare.com/ndownloader/articles/31920609/versions/1";
-
         base_dir = Path(__file__).resolve().parent  # directory of this script;
-        output_path = base_dir / f"dir/input/downloaded/pubmed/pubmed-data-{YYYY}-{MM}.zip";
+        output_path = base_dir / f"dir/input/downloaded/pubmed/pubmed-data.zip";
         output_path.parent.mkdir(parents=True, exist_ok=True);
 
         cmd = ["wget", "-O", str(output_path), pubmed_download_uri];
         run(cmd);
 
-        # run redis in docker
-        docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
+        run_oc_ds_converter("pubmed");
         
-        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
-        project_root = oc_ds_converter_dir;
-        dir_downloaded_pubmed_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "pubmed" / f"pubmed-data-{YYYY}-{MM}";
-        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
-        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
-
-        # run ds converter on pubmed
-        cmd = ["python", "-m", "oc_ds_converter.run.pubmed_process", "-ja", str(dir_downloaded_pubmed_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
-        run(cmd, cwd=project_root);
-
         # delete downloaded original files 
+        dir_downloaded_pubmed_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "pubmed";
         shutil.rmtree(dir_downloaded_pubmed_location, ignore_errors=True);
 
         # move and rename files
-        converted_dir = Path("dir/input/converted");
-        convertedcitations_dir = Path("dir/input/converted_citations");
-        meta_dir = Path("dir/input/meta");
-        index_dir = Path("dir/input/index");
-
-        meta_dir.mkdir(parents=True, exist_ok=True);
-        index_dir.mkdir(parents=True, exist_ok=True);
-
-        existing_indices_meta = [];
-        existing_indices_index = [];
-
-        for file in meta_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_meta.append(int(match.group(1)));
-        
-        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
-        
-        for file in index_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_index.append(int(match.group(1)));
-        
-        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
-
-        for file in converted_dir.iterdir():
-            target = meta_dir / f"{next_index_meta}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_meta += 1;
-        
-        for file in convertedcitations_dir.iterdir():
-            target = index_dir / f"{next_index_index}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_index += 1;
+        move_converted_files();
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -958,18 +815,6 @@ class PrepareOpenaire(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        now = datetime.now();
-        year = now.year;
-        month = now.month - 1;
-        if month == 0:
-            month = 12;
-            year -= 1;
-        YYYY = str(year);
-        MM = f"{month:02d}";
-
-        # openaire_download_uri_1 = "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1";
-        # openaire_download_uri_2 = "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1";
-
         base_dir = Path(__file__).resolve().parent  # directory of this script;
         output_path_1 = base_dir / f"dir/input/downloaded/pubmed/openaire1.tar";
         output_path_1.parent.mkdir(parents=True, exist_ok=True);
@@ -982,62 +827,14 @@ class PrepareOpenaire(luigi.Task):
         cmd = ["wget", "-O", str(output_path_2), openaire_download_uri_2];
         run(cmd);
 
-        # run redis in docker
-        docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-        
-        # project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
-        project_root = oc_ds_converter_dir;
-        dir_downloaded_openaire_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "openaire";
-        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
-        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
-
-        # run ds converter on pubmed
-        cmd = ["python", "-m", "oc_ds_converter.run.openaire_process", "-cf", str(dir_downloaded_openaire_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-v"];
-        run(cmd, cwd=project_root);
+        run_oc_ds_converter("openaire");
 
         # delete downloaded original files 
+        dir_downloaded_openaire_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "openaire";
         shutil.rmtree(dir_downloaded_openaire_location, ignore_errors=True);
 
         # move and rename files
-        converted_dir = Path("dir/input/converted");
-        convertedcitations_dir = Path("dir/input/converted_citations");
-        meta_dir = Path("dir/input/meta");
-        index_dir = Path("dir/input/index");
-
-        meta_dir.mkdir(parents=True, exist_ok=True);
-        index_dir.mkdir(parents=True, exist_ok=True);
-
-        existing_indices_meta = [];
-        existing_indices_index = [];
-
-        for file in meta_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_meta.append(int(match.group(1)));
-        
-        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
-        
-        for file in index_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_index.append(int(match.group(1)));
-        
-        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
-
-        for file in converted_dir.iterdir():
-            target = meta_dir / f"{next_index_meta}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_meta += 1;
-        
-        for file in convertedcitations_dir.iterdir():
-            target = index_dir / f"{next_index_index}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_index += 1;
+        move_converted_files();
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -1057,103 +854,19 @@ class PrepareZotero(luigi.Task):
         with self.output().open("w") as f:
             f.write("ok\n");
 
-class Preprocess(luigi.Task):
-    param1 = luigi.PathParameter(default = "dir/temp/index-preprocessed/success.txt");
-    param2 = luigi.PathParameter(default = "dir/temp/meta-preprocessed/success.txt");
-
-    def output(self):
-        return [
-            luigi.LocalTarget(self.param1),
-            luigi.LocalTarget(self.param2)
-        ];
-
-    def requires(self):
-        return PrepareJalc(default = "dir/input/downloaded/jalc/success.txt");
-
-    def run(self):
-        # TODO: run trim input on meta input
-        cmd = ["python" "trim_input.py"];
-        run(cmd);
-
-        split_large_csvs(Path("dir/input/meta"));
-
-        # preprocess in sparql
-        if(preprocess_storage_type == "sparql"):
-            try:
-                # parsing the sparql endpoint
-                u = urlparse(preprocess_sparql_endpoint);
-                host = u.hostname or "localhost";
-                port = u.port or (443 if u.scheme == "https" else 80);
-
-                parts = [p for p in (u.path or "").split("/") if p];
-                if not parts:
-                    raise ValueError(f"Cannot determine dataset from endpoint path: {preprocess_sparql_endpoint}");
-                
-                if parts[-1].lower() in ("sparql", "query"):
-                    if len(parts) < 2:
-                        raise ValueError(f"Endpoint path too short to infer dataset: {preprocess_sparql_endpoint}");
-                    dataset = parts[-2];
-                else:
-                    dataset = parts[-1];
-
-                if host not in ("localhost", "127.0.0.1"): 
-                    print(f"Endpoint host is '{host}'. This script exposes Fuseki on the local machine; \n please access it via http://localhost:{port}/{dataset}/sparql");
-
-                # running fuseki container in docker
-                docker_rm(fuseki_container);
-                run(["docker", "run", "-d", "--name", fuseki_container, "-p", f"{port}:3030", fuseki_image, "--mem", f"/{dataset}"]);
-                wait_for_port("localhost", port);
-                print(f"Fuseki ready at http://localhost:{port}/{dataset}/sparql (requested: {preprocess_sparql_endpoint})");
-
-                # running preprocess for meta and index
-                cmd = ["python", preprocess_dir, input_dir + "/meta", temp_dir + "/meta-preprocessed", "--storage-type", "sparql", "--sparql-endpoint", preprocess_sparql_endpoint];
-                run(cmd);
-                print("Input for meta preprocessed");
-                src = Path("dir/input/index");
-                dst = Path("dir/temp/index-preprocessed");
-                dst.mkdir(parents=True, exist_ok=True);
-
-                for f in src.glob("*.csv"):
-                    shutil.copy(str(f), str(dst / f.name));
-                print("Input for index preprocessed.");
-            finally:
-                docker_rm(fuseki_container);
-        # preprocess in redis
-        elif(preprocess_storage_type == "redis"):
-            try:
-                # running redis in docker
-                docker_rm(redis_container);
-                run(["docker", "run", "-d", "--name", redis_container, "-p", f"{preprocess_redis_port}:6379", redis_image]);
-                wait_for_port("localhost", preprocess_redis_port);
-                print(f"Redis ready at redis://localhost:{preprocess_redis_port}");
-
-                #running preprocess for meta and index
-                cmd = ["python", preprocess_dir, input_dir + "/meta", temp_dir + "/meta-preprocessed", "--storage-type", "redis", "--redis-db", preprocess_redis_db_number];
-                run(cmd);
-                print("Input for meta preprocessed");
-                src = Path("dir/input/index");
-                dst = Path("dir/temp/index-preprocessed");
-                dst.mkdir(parents=True, exist_ok=True);
-
-                for f in src.glob("*.csv"):
-                    shutil.copy(str(f), str(dst / f.name));
-                print("Input for index preprocessed.");
-            finally:
-                docker_rm(redis_container);
-        
-        else:
-            print("Incorrect value for preprocess_storage_type");
-        
-        for tgt in self.output():
-            with tgt.open("w") as f:
-                f.write("ok\n");
-
 class Validation(luigi.Task):
     param1 = luigi.PathParameter(default = "dir/temp/index-validated/success.txt");
     param2 = luigi.PathParameter(default = "dir/temp/meta-validated/success.txt");
 
     def requires(self):
-        return Preprocess(param1 = "dir/temp/index-preprocessed/success.txt", param2 = "dir/temp/meta-preprocessed/success.txt");
+        return [
+            # PrepareCrossref(param = "dir/input/downloaded/crossref/success.txt"),
+            # PrepareDatacite(param = "dir/input/downloaded/datacite/success.txt"),
+            # PrepareJalc(param = "dir/input/downloaded/jalc/success.txt"),
+            PreparePubmed(param = "dir/input/downloaded/pubmed/success.txt"),
+            PrepareOpenaire(param = "dir/input/downloaded/openaire/success.txt"),
+            # PrepareZotero(param = "dir/input/downloaded/zotero/success.txt")
+        ];
 
     def output(self):
         return [
@@ -1555,11 +1268,10 @@ if __name__ == "__main__":
         PrepareDoiOrcidIndex(),
         #PrepareCrossref(),
         #PrepareJalc(),
-        #PrepareDatacite(),
+        PrepareDatacite(),
         #PreparePubmed(),
         #PrepareOpenaire(),
         #PrepareZotero(),
-        Preprocess(),
         Validation(),
         #DatabaseSwitchOn(),
         #OCMeta(),
