@@ -563,11 +563,75 @@ class PrepareDoiOrcidIndex(luigi.Task):
         with self.output().open("w") as f:
             f.write("ok\n");
 
+class PrepareOC_DS_Converter_Config(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/oc_ds_converter/success.txt");
+
+    def require(self):
+        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        # runtime generation of config.ini
+        YAML_IN  = Path("config.yaml");
+        cfg = yaml.safe_load(YAML_IN.read_text(encoding="utf-8")) or {};
+        INI_OUT  = Path(cfg["oc_ds_converter_dir"]) / "oc_ds_converter" / "datasource" / "config.ini";
+        print(INI_OUT);
+        ini = ConfigParser(interpolation=None, delimiters=("="));
+        ini.optionxform = str;
+
+        # mapping config.yaml to config.ini
+        KEY_MAP = {
+            # REDIS 
+            "oc_ds_converter_redis_host" : ("redis", "host"),
+            "oc_ds_converter_redis_port" : ("redis", "port"),
+            "oc_ds_converter_redis_password" : ("redis", "password"),
+            "oc_ds_converter_redis_batch_size" : ("redis", "batch_size"),
+
+            # DATABASE 0
+            "oc_ds_converter_database0_dbfilename": ("database 0", "dbfilename"),
+            "oc_ds_converter_database0_db": ("database 0", "db"),
+
+            # DATABASE 1
+            "oc_ds_converter_database1_dbfilename": ("database 1", "dbfilename"),
+            "oc_ds_converter_database1_db": ("database 1", "db"),
+
+            # DATABASE 2
+            "oc_ds_converter_database2_dbfilename": ("database 2", "dbfilename"),
+            "oc_ds_converter_database2_db": ("database 2", "db"),
+
+            # DATABASE 3
+            "oc_ds_converter_database3_dbfilename": ("database 3", "dbfilename"),
+            "oc_ds_converter_database3_db": ("database 3", "db"),
+
+            # DATABASE 4
+            "oc_ds_converter_database4_dbfilename": ("database 4", "dbfilename"),
+            "oc_ds_converter_database4_db": ("database 4", "db")
+        };
+
+        # application of mapped overrides
+        errors = [];
+        for yaml_path, (section, key) in KEY_MAP.items():
+            val = get_nested_yaml(cfg, yaml_path, default=None);
+            if val is None:
+                continue;
+            ini.setdefault(section, {});
+            ini[section][key] = str(val);
+
+        # write config.ini
+        INI_OUT.parent.mkdir(parents=True, exist_ok=True);
+        with INI_OUT.open("w", encoding="utf-8") as f:
+            ini.write(f, space_around_delimiters=False);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
 class PrepareCrossref(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/crossref/success.txt");
 
     def requires(self):
-        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -608,7 +672,7 @@ class PrepareDatacite(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/datacite/success.txt");
 
     def requires(self):
-        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -751,7 +815,7 @@ class PrepareJalc(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/jalc/success.txt");
 
     def requires(self):
-        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -780,7 +844,7 @@ class PreparePubmed(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/pubmed/success.txt");
 
     def requires(self):
-        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -809,7 +873,7 @@ class PrepareOpenaire(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/openaire/success.txt");
 
     def requires(self):
-        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -843,7 +907,7 @@ class PrepareZotero(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/zotero/success.txt");
 
     def requires(self):
-        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -1266,20 +1330,21 @@ if __name__ == "__main__":
 
     tasks_to_run = [
         PrepareDoiOrcidIndex(),
+        PrepareOC_DS_Converter_Config(),
         #PrepareCrossref(),
         #PrepareJalc(),
-        PrepareDatacite(),
+        #PrepareDatacite(),
         #PreparePubmed(),
         #PrepareOpenaire(),
         #PrepareZotero(),
-        Validation(),
+        #Validation(),
         #DatabaseSwitchOn(),
         #OCMeta(),
-        OCMetaCsv(),
-        Meta2Redis(),
-        OCIndexCNC(),
-        OCIndexCits2Redis(),
-        OCIndexDump()#,
+        #OCMetaCsv(),
+        #Meta2Redis(),
+        #OCIndexCNC(),
+        #OCIndexCits2Redis(),
+        #OCIndexDump(),
         #VirtuosoDump(),
         #CleanUp()
     ];

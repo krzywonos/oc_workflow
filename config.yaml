@@ -37,6 +37,22 @@ pubmed_download_uri: "https://nih.figshare.com/ndownloader/articles/31920609/ver
 openaire_download_uri_1: "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1"
 openaire_download_uri_2: "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1"
 
+oc_ds_converter_redis_host: 127.0.0.1
+oc_ds_converter_redis_port: 9669
+oc_ds_converter_redis_password: ""
+oc_ds_converter_redis_batch_size: 10000
+oc_ds_converter_database0_dbfilename: redis_db/DB-META-RA.rdb
+oc_ds_converter_database0_db: 11
+oc_ds_converter_database1_dbfilename: redis_db/DB-META-BR.rdb
+oc_ds_converter_database1_db: 10
+oc_ds_converter_database2_dbfilename: redis_db/PROCESS-DB.rdb
+oc_ds_converter_database2_db: 13
+oc_ds_converter_database3_dbfilename: redis_db/DOI-ORCID-INDEX.rdb
+oc_ds_converter_database3_db: 14
+oc_ds_converter_database4_dbfilename: redis_db/PUBLISHERS-INDEX.rdb
+oc_ds_converter_database4_db: 15
+
+
 # VALIDATION
 
 # 0 - basic validation, 1 - validation with META endpoint, 2 - skipping ID existence checks 
