@@ -1149,6 +1149,21 @@ class Validation(luigi.Task):
             with tgt.open("w") as f:
                 f.write("ok\n");
 
+class DatabaseSwitchOn(luigi.Task):
+    param = luigi.PathParameter(default = "dir/temp/dbswitchon.txt");
+
+    def requires(self):
+        return Validation(param1 = "dir/temp/index-validated/success.txt", param2 = "dir/temp/meta-validated/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param)
+
+    def run(self):
+        print("Currently a placeholder task that will turn on qlever via a shell script?");
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
 class OCMetaCsv(luigi.Task):
     param = luigi.PathParameter(default = "dir/output/meta/ocmetacsv_output/success.txt");
 
@@ -1314,6 +1329,21 @@ class OCIndexDump(luigi.Task):
         # run dump_index.py
         cmd = ["python", oc_index_dumpindex_dir, "-d", index_date, "--workers", str(index_dumpindex_workers)];
         run(cmd);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class CleanUp(luigi.Task):
+    param = luigi.PathParameter(default = "cleanup.txt");
+
+    def requires(self):
+        return DatabaseSwitchOn(param = "dir/temp/dbswitchon.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param)
+
+    def run(self):
+        print("Currently a placeholder task that will remove all temporary files/folders and unnecessary output");
 
         with self.output().open("w") as f:
             f.write("ok\n");
