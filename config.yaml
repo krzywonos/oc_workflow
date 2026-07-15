@@ -37,6 +37,9 @@ pubmed_download_uri: "https://nih.figshare.com/ndownloader/articles/31920609/ver
 openaire_download_uri_1: "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1"
 openaire_download_uri_2: "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1"
 
+oc_ds_converter_redis_image: "redis:7-alpine"
+oc_ds_converter_redis_container: "oc-ds-converter-redis"
+
 oc_ds_converter_redis_host: 127.0.0.1
 oc_ds_converter_redis_port: 9669
 oc_ds_converter_redis_password: ""

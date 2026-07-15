@@ -113,6 +113,9 @@ index_cnc_processes = None;
 index_date = None;
 index_dumpindex_workers = None;
 oc_ds_converter_dir = None;
+oc_ds_converter_redis_port = None;
+oc_ds_converter_redis_image = None;
+oc_ds_converter_redis_container = None;
 index_download_uri = None;
 crossref_download_uri = None;
 datacite_generate_email_uri = None;
@@ -487,10 +490,10 @@ def run_oc_ds_converter(source: str):
     MM = f"{month:02d}";
 
     # run redis in docker
-    docker_rm(meta_redis_container);
-    run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
-    wait_for_port("localhost", meta_redis_port);
-    print(f"Redis ready at redis://localhost:{meta_redis_port}");
+    docker_rm(oc_ds_converter_redis_container);
+    run(["docker", "run", "-d", "--name", oc_ds_converter_redis_container, "-p", f"{oc_ds_converter_redis_port}:6379", oc_ds_converter_redis_image]);
+    wait_for_port("localhost", oc_ds_converter_redis_port);
+    print(f"Redis ready at redis://localhost:{oc_ds_converter_redis_port}");
 
     project_root = oc_ds_converter_dir;
     dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
@@ -522,6 +525,7 @@ def run_oc_ds_converter(source: str):
         print()
 
     run(cmd, cwd=project_root);
+    docker_rm(oc_ds_converter_redis_container);
 
 # LUIGI TASKS
 
