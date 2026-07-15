@@ -15,7 +15,7 @@ oc_index_dumpindex_dir: "../index/scripts/dump_index.py"
 
 # PREPROCESSING DOCKER IMAGE AND CONTAINER INFO
 fuseki_image: "stain/jena-fuseki"
-redis_image: "redis:7-alpine"
+redis_image: "redis:8.8.0-alpine"
 blazegraph_image: "lyrasis/blazegraph:2.1.5"
 redis_container: "my-redis"
 fuseki_container: "my-fuseki"
@@ -37,7 +37,7 @@ pubmed_download_uri: "https://nih.figshare.com/ndownloader/articles/31920609/ver
 openaire_download_uri_1: "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1"
 openaire_download_uri_2: "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1"
 
-oc_ds_converter_redis_image: "redis:7-alpine"
+oc_ds_converter_redis_image: "redis:8.8.0-alpine"
 oc_ds_converter_redis_container: "oc-ds-converter-redis"
 
 oc_ds_converter_redis_host: 127.0.0.1
