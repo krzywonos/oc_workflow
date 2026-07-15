@@ -9,8 +9,8 @@ set -euo pipefail
 NAME="meta-data"
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 INDEX_DIR="${SCRIPT_DIR}/indices"
-RDF_DIR="/mnt/arcangelo/oc_meta_dev/rdf"
-OC_META="/mnt/arcangelo/repositories/oc_meta"
+RDF_DIR="${SCRIPT_DIR}/dir/output/meta/rdf" # change to dir/output/meta/rdf
+OC_META="$(cd "${SCRIPT_DIR}/.." && pwd)/oc_meta"
 IMAGE="docker.io/adfreiburg/qlever:commit-5c6a72a"
 WORKERS=12
 STXXL_MEMORY="50G"
