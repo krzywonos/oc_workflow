@@ -49,16 +49,6 @@ oc_index_cnc_dir = None;
 oc_index_cits2redis_dir = None;
 oc_index_dumpindex_dir = None;
 oc_index_config_dir = None;
-fuseki_image = None;
-redis_image = None;
-blazegraph_image = None;
-redis_container = None;
-fuseki_container = None;
-blazegraph_container = None;
-preprocess_storage_type = None;
-preprocess_redis_port = None;
-preprocess_redis_db_number = None;
-preprocess_sparql_endpoint = None;
 validation_type = None;
 validation_elimination = None;
 meta_config_path = None;
@@ -1240,27 +1230,6 @@ class DatabaseSwitchOn(luigi.Task):
             if docker_proc.returncode != 0:
                 raise subprocess.CalledProcessError(docker_proc.returncode, docker_cmd);
 
-        # set up qlever container in Docker
-        # docker run --rm -i \
-        # -u "$(id -u):$(id -g)" \
-        # -v /etc/localtime:/etc/localtime:ro \
-        # --mount type=bind,src="${INDEX_DIR}",target=/index \
-        # -w /index \
-        # --name "${NAME}.index" \
-        # --init \
-        # --ulimit nofile=65536:65536 \
-        # --entrypoint qlever-index \
-        # "${IMAGE}" \
-        # -i "${NAME}" -s "${NAME}.settings.json" \
-        # -F nq -f - -p on \
-        # --vocabulary-type on-disk-compressed \
-        # --stxxl-memory "${STXXL_MEMORY}" \
-        # 2>&1 | tee "${SCRIPT_DIR}/${NAME}.index-log.txt"
-
-        # run the script importing existing nquads dump to qlever
-        # uv run --project "${OC_META}" python -m oc_meta.run.migration.stream_nquads 
-        # \ "${RDF_DIR}" --mode data --workers "${WORKERS}" | \
-
         with self.output().open("w") as f:
             f.write("ok\n");
 
@@ -1292,7 +1261,7 @@ class Meta2Redis(luigi.Task):
     def run(self):
         # run redis in docker
         docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
         wait_for_port("localhost", meta_redis_port);
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
 
@@ -1408,7 +1377,7 @@ class OCIndexCits2Redis(luigi.Task):
 
     def run(self):
         # run cits2redis.py
-        now = datetime.now()
+        now = datetime.now();
         dump = "dir/temp/index_cnc/ocindex-data/data/rdf/" + now.strftime("%Y") + "/" + now.strftime("%m");
         cmd =["python", oc_index_cits2redis_dir, "--dump", dump, "--intype", "TTL"];
         run(cmd);
@@ -1440,7 +1409,7 @@ class CleanUp(luigi.Task):
         return DatabaseSwitchOn(param = "dir/temp/dbswitchon.txt");
 
     def output(self):
-        return luigi.LocalTarget(self.param)
+        return luigi.LocalTarget(self.param);
 
     def run(self):
         print("Currently a placeholder task that will remove all temporary files/folders and unnecessary output");

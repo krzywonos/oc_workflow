@@ -1,6 +1,5 @@
 # DIRECTORIES
 oc_ds_converter_dir: "../oc_ds_converter/oc_ds_converter"
-preprocess_dir: "../oc_meta/oc_meta/run/meta/preprocess_input.py"
 oc_virtuoso_utilities_dir: "../virtuoso_utilities/virtuoso_utilities"
 oc_meta_dir: "../oc_meta/oc_meta/run/meta_process.py"
 oc_meta_dir_error: "../oc_meta/oc_meta/run/upload/on_triplestore.py"
@@ -11,22 +10,6 @@ oc_index_config_dir: "../index/config.ini"
 oc_index_cnc_dir: "../index/scripts/cnc.py"
 oc_index_cits2redis_dir: "../index/scripts/cits2redis.py"
 oc_index_dumpindex_dir: "../index/scripts/dump_index.py"
-
-
-# PREPROCESSING DOCKER IMAGE AND CONTAINER INFO
-fuseki_image: "stain/jena-fuseki"
-redis_image: "redis:8.8.0-alpine"
-blazegraph_image: "lyrasis/blazegraph:2.1.5"
-redis_container: "my-redis"
-fuseki_container: "my-fuseki"
-blazegraph_container: "my-blazegraph"
-
-
-# PREPROCESSING
-preprocess_storage_type: "redis" # can be "redis" or "sparql"
-preprocess_redis_port: "9669"
-preprocess_redis_db_number: "10"
-preprocess_sparql_endpoint: "localhost:3030/ds/sparql"
 
 # OC_DS_CONVERTER
 index_download_uri: "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1"
