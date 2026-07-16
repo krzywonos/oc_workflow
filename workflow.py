@@ -882,9 +882,9 @@ class PrepareOpenaire(luigi.Task):
 
     def run(self):
         base_dir = Path(__file__).resolve().parent  # directory of this script;
-        output_path_1 = base_dir / f"dir/input/downloaded/pubmed/openaire1.tar";
+        output_path_1 = base_dir / f"dir/input/downloaded/openaire/openaire1.tar";
         output_path_1.parent.mkdir(parents=True, exist_ok=True);
-        output_path_2 = base_dir / f"dir/input/downloaded/pubmed/openaire2.tar";
+        output_path_2 = base_dir / f"dir/input/downloaded/openaire/openaire2.tar";
         output_path_2.parent.mkdir(parents=True, exist_ok=True);
 
         cmd = ["wget", "-O", str(output_path_1), openaire_download_uri_1];
