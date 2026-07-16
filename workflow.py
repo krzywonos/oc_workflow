@@ -14,6 +14,7 @@ import re;
 import shutil;
 import socket;
 import subprocess;
+import sys;
 import tarfile;
 import time;
 import yaml;
@@ -123,6 +124,12 @@ jalc_download_uri = None;
 pubmed_download_uri = None;
 openaire_download_uri_1 = None;
 openaire_download_uri_2 = None;
+qlever_settings_name = None;
+qlever_index_dir = None;
+qlever_oc_meta_loc = None;
+qlever_image = None;
+qlever_workers = None;
+qlever_stxxl_memory = None;
 
 # HELPERS
 def wait_for_port(
@@ -438,6 +445,7 @@ def load_config():
 
     for _k, _v in cfg.items():
         globals()[_k] = _v;
+        print(str(_k) + ": " + str(_v))
 
     print("Loaded config keys:", ", ".join(sorted(cfg.keys())));
 
@@ -929,10 +937,10 @@ class Validation(luigi.Task):
     def requires(self):
         return [
             # PrepareCrossref(param = "dir/input/downloaded/crossref/success.txt"),
-            # PrepareDatacite(param = "dir/input/downloaded/datacite/success.txt"),
+            PrepareDatacite(param = "dir/input/downloaded/datacite/success.txt"),
             # PrepareJalc(param = "dir/input/downloaded/jalc/success.txt"),
-            PreparePubmed(param = "dir/input/downloaded/pubmed/success.txt"),
-            PrepareOpenaire(param = "dir/input/downloaded/openaire/success.txt"),
+            # PreparePubmed(param = "dir/input/downloaded/pubmed/success.txt"),
+            # PrepareOpenaire(param = "dir/input/downloaded/openaire/success.txt"),
             # PrepareZotero(param = "dir/input/downloaded/zotero/success.txt")
         ];
 
@@ -944,7 +952,7 @@ class Validation(luigi.Task):
 
     def run(self):
         # prune id data from index-preprocessed
-        CSV_DIR = Path("dir/temp/index-preprocessed");
+        CSV_DIR = Path("dir/input/index");
         COLUMNS_TO_KEEP = ["citing", "cited"];
         RENAME_MAP = {"citing": "citing_id", "cited": "cited_id"};
 
@@ -958,7 +966,7 @@ class Validation(luigi.Task):
             df.to_csv(csv_file, index=False);
 
         # validation of meta
-        meta_in = Path("dir/temp/meta-preprocessed");
+        meta_in = Path("dir/input/meta");
         meta_val_dir = Path(temp_dir) / "meta-validated" / "validation";
         meta_out_dir = Path(temp_dir) / "meta-validated";
         meta_val_dir.mkdir(parents=True, exist_ok=True);
@@ -1015,7 +1023,7 @@ class Validation(luigi.Task):
                 f"JSON: {json_path.name if json_path else '??'}, bad rows: {len(bad_rows)}");
 
         # validation of index
-        index_in = Path("dir/temp/index-preprocessed");
+        index_in = Path("dir/input/index");
         index_val_dir = Path(temp_dir) / "index-validated" / "validation";
         index_out_dir = Path(temp_dir) / "index-validated";
         index_val_dir.mkdir(parents=True, exist_ok=True);
@@ -1159,7 +1167,99 @@ class DatabaseSwitchOn(luigi.Task):
         return luigi.LocalTarget(self.param)
 
     def run(self):
-        print("Currently a placeholder task that will turn on qlever via a shell script?");
+        SCRIPT_DIR = Path(__file__).resolve().parent;
+        oc_meta_dir = (SCRIPT_DIR / qlever_oc_meta_loc).resolve();
+        print(oc_meta_dir)
+        log_file = SCRIPT_DIR / f"{qlever_settings_name}.index-log.txt";
+
+        resolved_index_dir = Path(SCRIPT_DIR / qlever_index_dir).resolve();
+        Path(SCRIPT_DIR / resolved_index_dir).mkdir(parents=True, exist_ok=True);
+
+        for f in resolved_index_dir.glob(f"{qlever_settings_name}.*"):
+            f.unlink();
+
+        settings = {
+        "num-triples-per-batch": 10_000_000,
+            "locale": {
+                "language": "en",
+                "country": "US",
+                "ignore-punctuation": True
+            }
+        };
+
+        settings_path = resolved_index_dir / f"{qlever_settings_name}.settings.json";
+        settings_path.write_text(json.dumps(settings));
+
+        input_nquads_path = Path(SCRIPT_DIR / "dir" / "input" / "nquads").resolve();
+
+        stream_cmd = ["python", "-m", "oc_meta.run.migration.stream_nquads", str(input_nquads_path), "--mode", "data", "--workers", str(qlever_workers)];
+
+        docker_cmd = [
+            "docker", "run", "--rm", "-i",
+        ];
+
+        if os.name != "nt":
+            docker_cmd += ["-u", f"{os.getuid()}:{os.getgid()}"];
+
+        docker_cmd += [
+            "-v", "/etc/localtime:/etc/localtime:ro",
+            "--mount", f"type=bind,src={resolved_index_dir},target=/index",
+            "-w", "/index",
+            "--name", f"{qlever_settings_name}.index",
+            "--init",
+            "--ulimit", "nofile=65536:65536",
+            "--entrypoint", "qlever-index",
+            qlever_image,
+            "-i", qlever_settings_name, "-s", f"{qlever_settings_name}.settings.json",
+            "-F", "nq", "-f", "-", "-p", "on",
+            "--vocabulary-type", "on-disk-compressed",
+            "--stxxl-memory", qlever_stxxl_memory
+        ];
+
+        print("$", " ".join(stream_cmd), "|", " ".join(docker_cmd));
+
+        with open(log_file, "wb") as log:
+            stream_proc = subprocess.Popen(stream_cmd, stdout=subprocess.PIPE, cwd=oc_meta_dir);
+
+            # Tee docker's stdout+stderr to both console and log file
+            docker_proc = subprocess.Popen(
+                docker_cmd, stdin=stream_proc.stdout,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            );
+            stream_proc.stdout.close();  # allow stream_proc to receive SIGPIPE if docker exits early
+
+            for line in docker_proc.stdout:
+                sys.stdout.buffer.write(line);
+                log.write(line);
+
+            docker_proc.wait();
+            stream_proc.wait();
+
+            if stream_proc.returncode != 0:
+                raise subprocess.CalledProcessError(stream_proc.returncode, stream_cmd);
+            if docker_proc.returncode != 0:
+                raise subprocess.CalledProcessError(docker_proc.returncode, docker_cmd);
+
+        # set up qlever container in Docker
+        # docker run --rm -i \
+        # -u "$(id -u):$(id -g)" \
+        # -v /etc/localtime:/etc/localtime:ro \
+        # --mount type=bind,src="${INDEX_DIR}",target=/index \
+        # -w /index \
+        # --name "${NAME}.index" \
+        # --init \
+        # --ulimit nofile=65536:65536 \
+        # --entrypoint qlever-index \
+        # "${IMAGE}" \
+        # -i "${NAME}" -s "${NAME}.settings.json" \
+        # -F nq -f - -p on \
+        # --vocabulary-type on-disk-compressed \
+        # --stxxl-memory "${STXXL_MEMORY}" \
+        # 2>&1 | tee "${SCRIPT_DIR}/${NAME}.index-log.txt"
+
+        # run the script importing existing nquads dump to qlever
+        # uv run --project "${OC_META}" python -m oc_meta.run.migration.stream_nquads 
+        # \ "${RDF_DIR}" --mode data --workers "${WORKERS}" | \
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -1367,12 +1467,12 @@ if __name__ == "__main__":
         PrepareOC_DS_Converter_Config(),
         #PrepareCrossref(),
         #PrepareJalc(),
-        #PrepareDatacite(),
+        PrepareDatacite(),
         #PreparePubmed(),
         #PrepareOpenaire(),
         #PrepareZotero(),
-        #Validation(),
-        #DatabaseSwitchOn(),
+        Validation(),
+        DatabaseSwitchOn(),
         #OCMeta(),
         #OCMetaCsv(),
         #Meta2Redis(),

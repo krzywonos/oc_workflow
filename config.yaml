@@ -63,6 +63,13 @@ validation_type: 2
 # line - eliminates just a single line in case of a validation error, file - marks the entire file as unvalidated in case of a validation error, workflow - stops the entire workflow
 validation_elimination: "line"
 
+# DATABASE SWITCH ON
+qlever_settings_name: "meta-data"
+qlever_index_dir: "indices"
+qlever_oc_meta_loc: "../oc_meta"
+qlever_image: "docker.io/adfreiburg/qlever:commit-5c6a72a"
+qlever_workers: 12
+qlever_stxxl_memory: "50G"
 
 # META
 
