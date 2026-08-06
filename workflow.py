@@ -1235,12 +1235,37 @@ class DatabaseSwitchOn(luigi.Task):
         with self.output().open("w") as f:
             f.write("ok\n");
 
-# meta config generation + preprocessing
+# meta preprocessing
 class OCMetaPreprocessing(luigi.Task):
-    param = luigi.PathParameter(default = "dir/output/meta/success.txt");
+    param = luigi.PathParameter(default = "dir/temp/meta-preprocessed/success.txt");
 
     def requires(self):
         return Validation(param1 = "dir/temp/index-validated/success.txt", param2 = "dir/temp/meta-validated/success.txt"), DatabaseSwitchOn(param = "dir/temp/dbswitchon.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        # run redis?
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        # run meta_preprocess_input
+        cmd = ["python", oc_meta_preprocessing_dir, Path(temp_dir) / "meta-validated", Path(temp_dir) / "meta-preprocessed", "--redis-port", "9669"];
+        run(cmd);
+        
+        docker_rm(meta_redis_container);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+# config generation + meta processing
+class OCMetaProcessing(luigi.Task):
+    param = luigi.PathParameter(default = "dir/output/meta/success.txt");
+
+    def requires(self):
+        return OCMetaPreprocessing(param = "dir/temp/meta-preprocessed/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -1326,16 +1351,19 @@ class OCMetaPreprocessing(luigi.Task):
         wait_for_port("localhost", meta_redis_port);
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
 
-        # run meta_preprocess_input
-        cmd = ["python", oc_meta_preprocessing_dir, Path(temp_dir) / "meta-validated", Path(temp_dir) / "meta-preprocessed", "--redis-port", "9669"];
-        run(cmd);
+        # run oc_meta
+        try: 
+            cmd = ["python", oc_meta_dir, "-c", os.fspath(config_path)];
+            run(cmd);
+        # call on_triplestore to upload triples in case of error
+        except subprocess.CalledProcessError: 
+            cmd = ["python", oc_meta_dir_error, meta_triplestore_url, os.fspath(meta_output_rdf_dir)];
+            run(cmd);
         
         docker_rm(meta_redis_container);
 
         with self.output().open("w") as f:
             f.write("ok\n");
-
-# meta processing
 
 # meta convert citations
 
