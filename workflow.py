@@ -1402,7 +1402,21 @@ class OCMetaCsv(luigi.Task):
             f.write("ok\n");
 
 # meta convert citations
+class OCMetaConvertCitations(luigi.Task):
+    param = luigi.PathParameter(default = "dir/output/meta/converted_citations/success.txt");
 
+    def requires(self):
+        return OCMetaCsv(param = "dir/output/meta/ocmetacsv_output/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        cmd = ["python", oc_meta_convert_citations_dir, "-m", Path(meta_output_dir), "-c", Path(temp_dir) / "index-validated", "-o", Path(meta_output_dir)];
+        run(cmd);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
 
 class Meta2Redis(luigi.Task):
     param = luigi.PathParameter(default = "dir/temp/meta2redis.txt");
