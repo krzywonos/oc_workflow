@@ -39,9 +39,11 @@ temp_dir = "dir/temp";
 output_dir = "dir/output";
 preprocess_dir = None;
 oc_virtuoso_utilities_dir = None;
+oc_meta_preprocessing_dir = None;
 oc_meta_dir = None;
 oc_meta_dir_error = None;
-oc_meta_val_dir = None;
+oc_meta_convert_citations_dir = None;
+oc_meta_verification_dir = None;
 oc_meta_csv_dir = None;
 meta2redis_dir = None;
 oc_index_config_dir = None;
@@ -1233,6 +1235,113 @@ class DatabaseSwitchOn(luigi.Task):
         with self.output().open("w") as f:
             f.write("ok\n");
 
+# meta config generation + preprocessing
+class OCMetaPreprocessing(luigi.Task):
+    param = luigi.PathParameter(default = "dir/output/meta/success.txt");
+
+    def requires(self):
+        return Validation(param1 = "dir/temp/index-validated/success.txt", param2 = "dir/temp/meta-validated/success.txt"), DatabaseSwitchOn(param = "dir/temp/dbswitchon.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        # runtime construction of meta_config.yaml
+        config_path = Path(meta_config_path);
+
+        KEY_MAP = {
+            "meta_triplestore_url": "triplestore_url",
+            "meta_provenance_triplestore_url": "provenance_triplestore_url",
+            "meta_base_iri": "base_iri",
+            "meta_context_path": "context_path",
+            "meta_resp_agent": "resp_agent",
+            "meta_source": "source",
+            "meta_cache_endpoint": "cache_endpoint",
+            "meta_cache_update_endpoint": "cache_update_endpoint",
+            "meta_graphdb_connector_name": "graphdb_connector_name",
+            "meta_output_dir": "base_output_dir",
+            "meta_supplier_prefix": "supplier_prefix",
+            "meta_rdf_output_in_chunks": "rdf_output_in_chunks",
+            "meta_workers_number": "workers_number",
+            "meta_dir_split_number": "dir_split_number",
+            "meta_items_per_file": "items_per_file",
+            "meta_default_dir": "default_dir",
+            "meta_generate_rdf_files": "generate_rdf_files",
+            "meta_zip_output_rdf": "zip_output_rdf",
+            "meta_output_rdf_dir": "output_rdf_dir",
+            "meta_silencer": "silencer",
+            "meta_rdf_files_only": "rdf_files_only",
+            "meta_normalize_titles": "normalize_titles",
+            "meta_use_doi_api_services": "use_doi_api_service",
+            "meta_provenance_endpoints": "provenance_endpoints",
+            "meta_input_csv_dir": "input_csv_dir",
+            "meta_base_output_dir": "base_output_dir",
+            "meta_virtuoso_full_text_search": "virtuoso_full_text_search",
+            "meta_blazegraph_full_text_search": "blazegraph_full_text_search",
+            "meta_fuseki_full_text_search": "fuseki_full_text_search"
+        };
+
+        yaml_rt = YAML(typ="rt");  # roundtrip to preserve style
+        yaml_rt.preserve_quotes = True;
+
+        with Path("config.yaml").open("r", encoding="utf-8") as f:
+            src = yaml_rt.load(f);
+
+        dst = CommentedMap();
+        errors = [];
+
+        for src_path, dst_path in KEY_MAP.items():
+            try:
+                # get value node from src
+                node = src;
+                for part in src_path.split("."):
+                    node = node[part];
+
+                # create nested maps in dst and set the value node
+                cur = dst;
+                parts = dst_path.split(".");
+                for p in parts[:-1]:
+                    if p not in cur or not isinstance(cur[p], CommentedMap):
+                        cur[p] = CommentedMap();
+                    cur = cur[p];
+                cur[parts[-1]] = node;
+            except Exception as e:
+                errors.append(f"Missing/invalid path '{src_path}': {e}");
+
+        if errors:
+            raise ValueError("\n".join(errors));
+
+        yaml_out = YAML(typ="rt");
+        yaml_out.preserve_quotes = True;
+        yaml_out.default_flow_style = False;
+        yaml_out.indent(mapping=2, sequence=2, offset=2);
+
+        with config_path.open("w", encoding="utf-8") as f:
+            yaml_out.dump(dst, f);
+
+        print(f"Wrote {config_path.resolve()}");
+
+        # run redis?
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        # run meta_preprocess_input
+        cmd = ["python", oc_meta_preprocessing_dir, Path(temp_dir) / "meta-validated", Path(temp_dir) / "meta-preprocessed", "--redis-port", "9669"];
+        run(cmd);
+        
+        docker_rm(meta_redis_container);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+# meta processing
+
+# meta convert citations
+
+# meta verification
+
+# meta generate csv
 class OCMetaCsv(luigi.Task):
     param = luigi.PathParameter(default = "dir/output/meta/ocmetacsv_output/success.txt");
 
@@ -1442,7 +1551,10 @@ if __name__ == "__main__":
         #PrepareZotero(),
         Validation(),
         DatabaseSwitchOn(),
-        #OCMeta(),
+        #OCMetaPreprocessing(),
+        #OCMetaProcessing(),
+        #OCMetaConvertCitations(),
+        #OCMetaVerification(),
         #OCMetaCsv(),
         #Meta2Redis(),
         #OCIndexCNC(),

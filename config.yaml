@@ -1,10 +1,12 @@
 # DIRECTORIES
 oc_ds_converter_dir: "../oc_ds_converter/oc_ds_converter"
 oc_virtuoso_utilities_dir: "../virtuoso_utilities/virtuoso_utilities"
+oc_meta_preprocessing_dir: "../oc_meta/oc_meta/run/meta/preprocess_input.py"
 oc_meta_dir: "../oc_meta/oc_meta/run/meta_process.py"
 oc_meta_dir_error: "../oc_meta/oc_meta/run/upload/on_triplestore.py"
-oc_meta_val_dir: "../oc_meta/oc_meta/run/meta/check_results.py"
-oc_meta_csv_dir: "../oc_meta/oc_meta/run/csv_generator_lite.py"
+oc_meta_convert_citations_dir: "../oc_meta/oc_meta/run/meta/convert_citations.py"
+oc_meta_verification_dir: "../oc_meta/oc_meta/run/meta/check_results.py"
+oc_meta_csv_dir: "../oc_meta/oc_meta/run/meta/generate_csv.py"
 meta2redis_dir: "../index/scripts/meta2redis.py"
 oc_index_config_dir: "../index/config.ini"
 oc_index_cnc_dir: "../index/scripts/cnc.py"
@@ -106,6 +108,8 @@ meta_zip_output_rdf: True
 meta_output_rdf_dir: dir/output/meta/rdf 
 # Fields in the silencer list are only updated if there is no information on that field in OpenCitations Meta. For example, if 'author' is specified, any new authors are not added to the list if authors are already present.
 meta_silencer: '["author", "editor", "publisher"]' 
+# Generate only RDF files
+meta_rdf_file_only: False
 # default = 1
 meta_normalize_titles: 1 
 # If True, use the DOI API service to check if DOIs are valid
