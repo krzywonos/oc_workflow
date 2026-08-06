@@ -1246,7 +1246,7 @@ class OCMetaPreprocessing(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # run redis?
+        # TODO: run redis?
         run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
         wait_for_port("localhost", meta_redis_port);
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
@@ -1346,7 +1346,7 @@ class OCMetaProcessing(luigi.Task):
 
         print(f"Wrote {config_path.resolve()}");
 
-        # run redis?
+        # TODO: run redis?
         run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
         wait_for_port("localhost", meta_redis_port);
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
@@ -1365,26 +1365,44 @@ class OCMetaProcessing(luigi.Task):
         with self.output().open("w") as f:
             f.write("ok\n");
 
-# meta convert citations
-
 # meta verification
+class OCMetaVerification(luigi.Task):
+    param = luigi.PathParameter(default = "dir/output/meta/verification.txt");
+
+    def requires(self):
+        return OCMetaProcessing(param = "dir/output/meta/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        cmd = ["python", oc_meta_verification_dir, Path(meta_config_path), "dir/temp/oc_meta_verification.json"];
+        run(cmd);
+
+        #TODO: add acting on the results?
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
 
 # meta generate csv
 class OCMetaCsv(luigi.Task):
     param = luigi.PathParameter(default = "dir/output/meta/ocmetacsv_output/success.txt");
 
     def requires(self):
-        return Validation(param1 = "dir/temp/index-validated/success.txt", param2 = "dir/temp/meta-validated/success.txt");
+        return OCMetaVerification(param = "dir/output/meta/verification.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        cmd = ["python", "simulate_meta_process.py"];
+        cmd = ["python", oc_meta_csv_dir, "-c", Path(meta_config_path), "-o", Path(meta_output_dir)];
         run(cmd);
 
         with self.output().open("w") as f:
             f.write("ok\n");
+
+# meta convert citations
+
 
 class Meta2Redis(luigi.Task):
     param = luigi.PathParameter(default = "dir/temp/meta2redis.txt");
@@ -1581,9 +1599,9 @@ if __name__ == "__main__":
         DatabaseSwitchOn(),
         #OCMetaPreprocessing(),
         #OCMetaProcessing(),
-        #OCMetaConvertCitations(),
         #OCMetaVerification(),
         #OCMetaCsv(),
+        #OCMetaConvertCitations(),
         #Meta2Redis(),
         #OCIndexCNC(),
         #OCIndexCits2Redis(),
