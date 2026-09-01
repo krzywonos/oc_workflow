@@ -482,9 +482,9 @@ def move_converted_files():
 def run_oc_ds_converter(source: str):
     now = datetime.now();
     year = now.year;
-    month = now.month - 1;
-    if month == 0:
-        month = 12;
+    month = now.month - 2;
+    if month <= 0:
+        month += 12;
         year -= 1;
     YYYY = str(year);
     MM = f"{month:02d}";
@@ -501,25 +501,30 @@ def run_oc_ds_converter(source: str):
 
     if source == "crossref":
         # run ds converter on crossref
-        dir_downloaded_crossref_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "crossref" / f"crossref-data-{YYYY}-{MM}";
-        cmd = ["python", "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+        dir_downloaded_crossref_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "crossref" / f"crossref-{YYYY}-{MM}.tar.gz";
+        #cmd = ["python", "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location),  "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r",]
 
     if source == "datacite":
-        dir_downloaded_datacite_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "datacite";
+        dir_downloaded_datacite_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "datacite" / f"datacite.tar";
         # run ds converter on datacite
-        cmd = ["python", "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "--no-ror-api", "--no-viaf-api", "--no-wikidata-api", "--no-crossref-api", "-v", "-r"];
+        #cmd = ["python", "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "--no-ror-api", "--no-viaf-api", "--no-wikidata-api", "--no-crossref-api", "-v", "-r"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "--no-ror-api", "--no-viaf-api", "--no-wikidata-api", "--no-crossref-api", "-v", "-r"];
 
     if source == "jalc":
-        dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc" / f"jalc-data";
-        cmd = ["python", "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
-
+        dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc" / f"jalc-data.zip";
+        #cmd = ["python", "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+    
     if source == "pubmed":
-        dir_downloaded_pubmed_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "pubmed" / f"pubmed-data";
-        cmd = ["python", "-m", "oc_ds_converter.run.pubmed_process", "-ja", str(dir_downloaded_pubmed_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+        dir_downloaded_pubmed_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "pubmed" / f"pubmed-data.zip";
+        #cmd = ["python", "-m", "oc_ds_converter.run.pubmed_process", "-ja", str(dir_downloaded_pubmed_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.pubmed_process", "-ja", str(dir_downloaded_pubmed_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
 
     if source == "openaire":
         dir_downloaded_openaire_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "openaire";
-        cmd = ["python", "-m", "oc_ds_converter.run.openaire_process", "-cf", str(dir_downloaded_openaire_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-v"];
+        #cmd = ["python", "-m", "oc_ds_converter.run.openaire_process", "-cf", str(dir_downloaded_openaire_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-v"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.openaire_process", "-cf", str(dir_downloaded_openaire_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-v"];
 
     if source == "zotero":
         print()
@@ -548,7 +553,7 @@ class PrepareDoiOrcidIndex(luigi.Task):
 
         # download the archive
         cmd = ["wget", "-O", str(download_path), index_download_uri];
-        run(cmd, check=True);
+        run(cmd);
 
         # extract only the CSV files from the nested folder inside the tar.gz
         with tarfile.open(download_path, "r:gz") as tar:
@@ -580,7 +585,7 @@ class PrepareOC_DS_Converter_Config(luigi.Task):
         # runtime generation of config.ini
         YAML_IN  = Path("config.yaml");
         cfg = yaml.safe_load(YAML_IN.read_text(encoding="utf-8")) or {};
-        INI_OUT  = Path(cfg["oc_ds_converter_dir"]) / "oc_ds_converter" / "datasource" / "config.ini";
+        INI_OUT  = Path(cfg["oc_ds_converter_dir"]) / "datasource" / "config.ini";
         print(INI_OUT);
         ini = ConfigParser(interpolation=None, delimiters=("="));
         ini.optionxform = str;
@@ -644,9 +649,9 @@ class PrepareCrossref(luigi.Task):
         # downloading Crossref dump
         now = datetime.now();
         year = now.year;
-        month = now.month - 1;
-        if month == 0:
-            month = 12;
+        month = now.month - 2;
+        if month <= 0:
+            month += 12;
             year -= 1;
         YYYY = str(year);
         MM = f"{month:02d}";
@@ -928,8 +933,8 @@ class Validation(luigi.Task):
 
     def requires(self):
         return [
-            # PrepareCrossref(param = "dir/input/downloaded/crossref/success.txt"),
-            PrepareDatacite(param = "dir/input/downloaded/datacite/success.txt"),
+            PrepareCrossref(param = "dir/input/downloaded/crossref/success.txt"),
+            # PrepareDatacite(param = "dir/input/downloaded/datacite/success.txt"),
             # PrepareJalc(param = "dir/input/downloaded/jalc/success.txt"),
             # PreparePubmed(param = "dir/input/downloaded/pubmed/success.txt"),
             # PrepareOpenaire(param = "dir/input/downloaded/openaire/success.txt"),
@@ -1604,13 +1609,13 @@ if __name__ == "__main__":
         PrepareDoiOrcidIndex(),
         PrepareOC_DS_Converter_Config(),
         #PrepareCrossref(),
-        #PrepareJalc(),
-        PrepareDatacite(),
+        PrepareJalc(),
+        #PrepareDatacite(),
         #PreparePubmed(),
         #PrepareOpenaire(),
         #PrepareZotero(),
-        Validation(),
-        DatabaseSwitchOn(),
+        #Validation(),
+        #DatabaseSwitchOn(),
         #OCMetaPreprocessing(),
         #OCMetaProcessing(),
         #OCMetaVerification(),
