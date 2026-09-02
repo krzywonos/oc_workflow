@@ -497,7 +497,7 @@ def run_oc_ds_converter(source: str):
 
     project_root = oc_ds_converter_dir;
     dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
-    dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
+    dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index";
 
     if source == "crossref":
         # run ds converter on crossref
@@ -1608,9 +1608,9 @@ if __name__ == "__main__":
     tasks_to_run = [
         PrepareDoiOrcidIndex(),
         PrepareOC_DS_Converter_Config(),
-        #PrepareCrossref(),
+        PrepareCrossref(),
         #PrepareJalc(),
-        PrepareDatacite(),
+        #PrepareDatacite(),
         #PreparePubmed(),
         #PrepareOpenaire(),
         #PrepareZotero(),
