@@ -647,23 +647,23 @@ class PrepareCrossref(luigi.Task):
 
     def run(self):
         # downloading Crossref dump
-        # now = datetime.now();
-        # year = now.year;
-        # month = now.month - 2;
-        # if month <= 0:
-        #     month += 12;
-        #     year -= 1;
-        # YYYY = str(year);
-        # MM = f"{month:02d}";
-        # token_path = Path("tokens/crossref.txt");
-        # token = token_path.read_text(encoding="utf-8").strip();
-        # base_dir = Path(__file__).resolve().parent  # directory of this script;
-        # output_path = base_dir / f"dir/input/downloaded/crossref-{YYYY}-{MM}.tar.gz";
-        # output_path.parent.mkdir(parents=True, exist_ok=True);
-        # url = crossref_download_uri.format(YYYY=YYYY, MM=MM);
+        now = datetime.now();
+        year = now.year;
+        month = now.month - 2;
+        if month <= 0:
+            month += 12;
+            year -= 1;
+        YYYY = str(year);
+        MM = f"{month:02d}";
+        token_path = Path("tokens/crossref.txt");
+        token = token_path.read_text(encoding="utf-8").strip();
+        base_dir = Path(__file__).resolve().parent  # directory of this script;
+        output_path = base_dir / f"dir/input/downloaded/crossref-{YYYY}-{MM}.tar.gz";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
+        url = crossref_download_uri.format(YYYY=YYYY, MM=MM);
 
-        # cmd = ["wget", f'--header={token}', "-O", str(output_path), url];
-        # run(cmd);
+        cmd = ["wget", f'--header={token}', "-O", str(output_path), url];
+        run(cmd);
 
         run_oc_ds_converter("crossref");
         
@@ -933,8 +933,8 @@ class Validation(luigi.Task):
 
     def requires(self):
         return [
-            # PrepareCrossref(param = "dir/input/downloaded/crossref/success.txt"),
-            # PrepareDatacite(param = "dir/input/downloaded/datacite/success.txt"),
+            PrepareCrossref(param = "dir/input/downloaded/crossref/success.txt"),
+            PrepareDatacite(param = "dir/input/downloaded/datacite/success.txt"),
             PrepareJalc(param = "dir/input/downloaded/jalc/success.txt"),
             # PreparePubmed(param = "dir/input/downloaded/pubmed/success.txt"),
             # PrepareOpenaire(param = "dir/input/downloaded/openaire/success.txt"),
@@ -1187,9 +1187,10 @@ class DatabaseSwitchOn(luigi.Task):
         settings_path = resolved_index_dir / f"{qlever_settings_name}.settings.json";
         settings_path.write_text(json.dumps(settings));
 
-        input_nquads_path = Path(SCRIPT_DIR / "dir" / "input" / "nquads").resolve();
+        input_nquads_path = Path(SCRIPT_DIR / "dir" / "input" / "meta-import").resolve();
 
-        stream_cmd = ["python", "-m", "oc_meta.run.migration.stream_nquads", str(input_nquads_path), "--mode", "data", "--workers", str(qlever_workers)];
+        #stream_cmd = ["python", "-m", "oc_meta.run.migration.stream_nquads", str(input_nquads_path), "--mode", "data", "--workers", str(qlever_workers)];
+        stream_cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", "oc_meta.run.migration.stream_nquads", str(input_nquads_path), "--mode", "data", "--workers", str(qlever_workers)];
 
         docker_cmd = [
             "docker", "run", "--rm", "-i",
@@ -1609,13 +1610,13 @@ if __name__ == "__main__":
         PrepareDoiOrcidIndex(),
         PrepareOC_DS_Converter_Config(),
         PrepareCrossref(),
-        #PrepareJalc(),
-        #PrepareDatacite(),
+        PrepareJalc(),
+        PrepareDatacite(),
         #PreparePubmed(),
         #PrepareOpenaire(),
         #PrepareZotero(),
-        #Validation(),
-        #DatabaseSwitchOn(),
+        Validation(),
+        DatabaseSwitchOn(),
         #OCMetaPreprocessing(),
         #OCMetaProcessing(),
         #OCMetaVerification(),
