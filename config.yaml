@@ -58,6 +58,16 @@ qlever_stxxl_memory: "50G"
 
 # META
 
+# blazegraph container info for META and PROV generation
+triplestore_container_1: "fuseki_meta"
+triplestore_container_2: "fuseki_prov"
+triplestore_port_1: 19999
+triplestore_port_2: 8803
+triplestore_data_dir_1: "dir/temp/fuseki_meta"
+triplestore_data_dir_2: "dir/temp/fuseki_prov"
+triplestore_image: "stain/jena-fuseki"
+triplestore_dataset: "ds"
+
 # directory where the meta_config.yaml will be generated
 meta_config_path: "dir/temp/meta_config.yaml"
 # directory with the output of the validated bibliographic metadata, leave as is
@@ -65,9 +75,9 @@ meta_input_csv_dir: dir/temp/meta-validated
 # directory where the output of META will be stored
 meta_base_output_dir: dir/output/meta
 # endpoint URL to load the output RDF
-meta_triplestore_url: http://localhost:8888/sparql 
+meta_triplestore_url: http://localhost:19999/ds/sparql 
 # endpoint URL for PROV
-meta_provenance_triplestore_url: http://localhost:8888/sparql 
+meta_provenance_triplestore_url: http://localhost:8803/ds/sparql 
 # The base URI of entities on Meta. This setting can be safely left as is
 meta_base_iri: https://w3id.org/oc/meta/ 
 # URL where the namespaces and prefixes used in the OpenCitations Data Model are defined. This setting can be safely left as is
@@ -109,7 +119,7 @@ meta_output_rdf_dir: dir/output/meta/rdf
 # Fields in the silencer list are only updated if there is no information on that field in OpenCitations Meta. For example, if 'author' is specified, any new authors are not added to the list if authors are already present.
 meta_silencer: '["author", "editor", "publisher"]' 
 # Generate only RDF files
-meta_rdf_file_only: False
+meta_rdf_files_only: False
 # default = 1
 meta_normalize_titles: 1 
 # If True, use the DOI API service to check if DOIs are valid

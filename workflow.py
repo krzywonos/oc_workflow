@@ -17,6 +17,8 @@ import subprocess;
 import sys;
 import tarfile;
 import time;
+import urllib.request;
+import urllib.error;
 import yaml;
 from configparser import ConfigParser;
 from datetime import datetime;
@@ -53,6 +55,14 @@ oc_index_dumpindex_dir = None;
 oc_index_config_dir = None;
 validation_type = None;
 validation_elimination = None;
+triplestore_container_1 = None;
+triplestore_container_2 = None;
+triplestore_data_dir_1 = None;
+triplestore_data_dir_2 = None;
+triplestore_port_1 = None;
+triplestore_port_2 = None;
+triplestore_image = None;
+triplestore_dataset = None;
 meta_config_path = None;
 meta_triplestore_url = None;
 meta_provenance_triplestore_url = None;
@@ -531,6 +541,19 @@ def run_oc_ds_converter(source: str):
 
     run(cmd, cwd=project_root);
     docker_rm(oc_ds_converter_redis_container);
+
+def wait_for_sparql(url: str, timeout: int = 60) -> None:
+    q = f"{url}?query=" + urllib.parse.quote("SELECT * WHERE {?s ?p ?o} LIMIT 1");
+    deadline = time.time() + timeout;
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(q, timeout=2) as r:
+                if r.status == 200:
+                    return;
+        except Exception:
+            pass;
+        time.sleep(1);
+    raise TimeoutError(f"SPARQL endpoint not ready: {url}");
 
 # LUIGI TASKS
 
@@ -1252,31 +1275,6 @@ class OCMetaPreprocessing(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # TODO: run redis?
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
-        # run meta_preprocess_input
-        cmd = ["python", oc_meta_preprocessing_dir, Path(temp_dir) / "meta-validated", Path(temp_dir) / "meta-preprocessed", "--redis-port", "9669"];
-        run(cmd);
-        
-        docker_rm(meta_redis_container);
-
-        with self.output().open("w") as f:
-            f.write("ok\n");
-
-# config generation + meta processing
-class OCMetaProcessing(luigi.Task):
-    param = luigi.PathParameter(default = "dir/output/meta/success.txt");
-
-    def requires(self):
-        return OCMetaPreprocessing(param = "dir/temp/meta-preprocessed/success.txt");
-
-    def output(self):
-        return luigi.LocalTarget(self.param);
-
-    def run(self):
         # runtime construction of meta_config.yaml
         config_path = Path(meta_config_path);
 
@@ -1353,13 +1351,58 @@ class OCMetaProcessing(luigi.Task):
         print(f"Wrote {config_path.resolve()}");
 
         # TODO: run redis?
+        docker_rm(meta_redis_container);
         run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
         wait_for_port("localhost", meta_redis_port);
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
 
+        input_dir = temp_dir + "/meta-validated";
+        output_dir = temp_dir + "/meta-preprocessed";
+
+        # run meta_preprocess_input
+        cmd = ["uv", "run", "--project", str("../oc_meta"), "-m", "oc_meta.run.meta.preprocess_input", str(meta_config_path), str(output_dir), "--redis-port", "9669"];
+        print ("cwd: " + os.getcwd())
+        run(cmd);
+        
+        docker_rm(meta_redis_container);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+# config generation + meta processing
+class OCMetaProcessing(luigi.Task):
+    param = luigi.PathParameter(default = "dir/output/meta/success.txt");
+
+    def requires(self):
+        return OCMetaPreprocessing(param = "dir/temp/meta-preprocessed/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        # TODO: run one blazegraph for meta, second for prov
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        base = Path(__file__).resolve().parent;
+        fuseki_data_1 = (base / triplestore_data_dir_1).resolve();
+        fuseki_data_2 = (base / triplestore_data_dir_2).resolve();
+        fuseki_data_1.mkdir(parents=True, exist_ok=True);
+        fuseki_data_2.mkdir(parents=True, exist_ok=True);
+
+        docker_rm(triplestore_container_1);
+        docker_rm(triplestore_container_2);
+
+        run(["docker", "run", "-d", "--name", triplestore_container_1, "-p", f"{triplestore_port_1}:3030", "-v", f"{fuseki_data_1}:/fuseki", "-e", "ADMIN_PASSWORD=admin", "-e", "JVM_ARGS=-Xmx4g", "-e", "FUSEKI_DATASET_1=ds", triplestore_image]);
+        wait_for_port("localhost", triplestore_port_1);
+        run(["docker", "run", "-d", "--name", triplestore_container_2, "-p", f"{triplestore_port_2}:3030", "-v", f"{fuseki_data_2}:/fuseki", "-e", "ADMIN_PASSWORD=admin", "-e", "JVM_ARGS=-Xmx4g", "-e", "FUSEKI_DATASET_1=ds", triplestore_image]);
+        wait_for_port("localhost", triplestore_port_2);
+
+        wait_for_sparql(meta_triplestore_url);
         # run oc_meta
         try: 
-            cmd = ["python", oc_meta_dir, "-c", os.fspath(config_path)];
+            cmd = ["uv", "run", "--project", str("../oc_meta"), "-m", "oc_meta.run.meta_process", "-c", str(meta_config_path)];
             run(cmd);
         # call on_triplestore to upload triples in case of error
         except subprocess.CalledProcessError: 
@@ -1428,7 +1471,7 @@ class Meta2Redis(luigi.Task):
     param = luigi.PathParameter(default = "dir/temp/meta2redis.txt");
 
     def requires(self):
-        return OCMetaCsv(param="dir/output/meta/ocmetacsv_output/success.txt");
+        return OCMetaProcessing(param="dir/output/meta/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param)
@@ -1617,8 +1660,8 @@ if __name__ == "__main__":
         #PrepareZotero(),
         Validation(),
         DatabaseSwitchOn(),
-        #OCMetaPreprocessing(),
-        #OCMetaProcessing(),
+        OCMetaPreprocessing(),
+        OCMetaProcessing(),
         #OCMetaVerification(),
         #OCMetaCsv(),
         #OCMetaConvertCitations(),
