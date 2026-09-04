@@ -41,12 +41,12 @@ temp_dir = "dir/temp";
 output_dir = "dir/output";
 preprocess_dir = None;
 oc_virtuoso_utilities_dir = None;
-oc_meta_preprocessing_dir = None;
 oc_meta_dir = None;
-oc_meta_dir_error = None;
-oc_meta_convert_citations_dir = None;
+oc_meta_preprocessing_dir = None;
+oc_meta_process_dir = None;
 oc_meta_verification_dir = None;
 oc_meta_csv_dir = None;
+oc_meta_convert_citations_dir = None;
 meta2redis_dir = None;
 oc_index_config_dir = None;
 oc_index_cnc_dir = None;
@@ -132,6 +132,7 @@ qlever_oc_meta_loc = None;
 qlever_image = None;
 qlever_workers = None;
 qlever_stxxl_memory = None;
+qlever_index_settings = None;
 
 # HELPERS
 def wait_for_port(
@@ -1198,17 +1199,8 @@ class DatabaseSwitchOn(luigi.Task):
         for f in resolved_index_dir.glob(f"{qlever_settings_name}.*"):
             f.unlink();
 
-        settings = {
-        "num-triples-per-batch": 10_000_000,
-            "locale": {
-                "language": "en",
-                "country": "US",
-                "ignore-punctuation": True
-            }
-        };
-
         settings_path = resolved_index_dir / f"{qlever_settings_name}.settings.json";
-        settings_path.write_text(json.dumps(settings));
+        settings_path.write_text(json.dumps(qlever_index_settings));
 
         input_nquads_path = Path(SCRIPT_DIR / "dir" / "input" / "meta-import").resolve();
 
@@ -1360,7 +1352,7 @@ class OCMetaPreprocessing(luigi.Task):
         output_dir = temp_dir + "/meta-preprocessed";
 
         # run meta_preprocess_input
-        cmd = ["uv", "run", "--project", str("../oc_meta"), "-m", "oc_meta.run.meta.preprocess_input", str(meta_config_path), str(output_dir), "--redis-port", "9669"];
+        cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_preprocessing_dir), str(meta_config_path), str(output_dir), "--redis-port", str(meta_redis_port), "--input-dir", str(input_dir)];
         print ("cwd: " + os.getcwd())
         run(cmd);
         
@@ -1401,13 +1393,8 @@ class OCMetaProcessing(luigi.Task):
 
         wait_for_sparql(meta_triplestore_url);
         # run oc_meta
-        try: 
-            cmd = ["uv", "run", "--project", str("../oc_meta"), "-m", "oc_meta.run.meta_process", "-c", str(meta_config_path)];
-            run(cmd);
-        # call on_triplestore to upload triples in case of error
-        except subprocess.CalledProcessError: 
-            cmd = ["python", oc_meta_dir_error, meta_triplestore_url, os.fspath(meta_output_rdf_dir)];
-            run(cmd);
+        cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_process_dir), "-c", str(meta_config_path)];
+        run(cmd);
         
         docker_rm(meta_redis_container);
 
@@ -1425,7 +1412,7 @@ class OCMetaVerification(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        cmd = ["uv", "run", "--project", str("../oc_meta"), "-m", "oc_meta.run.meta.check_results", str(meta_config_path), "dir/temp/meta-verification/report.json"];
+        cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_verification_dir), str(meta_config_path), "dir/temp/meta-verification/report.json"];
         run(cmd);
 
         #TODO: add acting on the results?
@@ -1450,7 +1437,7 @@ class OCMetaCsv(luigi.Task):
         wait_for_port("localhost", meta_redis_port);
         print(f"Redis ready at redis://localhost:{meta_redis_port}");
 
-        cmd = ["uv", "run", "--project", str("../oc_meta"), "-m", "oc_meta.run.meta.generate_csv", "-c", str(meta_config_path), "-o", str(Path(meta_output_dir) / "ocmetacsv_output"), "--redis-port", str(meta_redis_port)];
+        cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_csv_dir), "-c", str(meta_config_path), "-o", str(Path(meta_output_dir) / "ocmetacsv_output"), "--redis-port", str(meta_redis_port)];
         run(cmd);
 
         with self.output().open("w") as f:
@@ -1467,7 +1454,7 @@ class OCMetaConvertCitations(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        cmd = ["uv", "run", "--project", str("../oc_meta"), "-m", "oc_meta.run.meta.convert_citations", "-m", str(meta_output_dir), "-c", str(Path(temp_dir) / "index-validated"), "-o", str(Path(temp_dir) / "index-converted")];
+        cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_convert_citations_dir), "-m", str(meta_output_dir), "-c", str(Path(temp_dir) / "index-validated"), "-o", str(Path(temp_dir) / "index-converted")];
         run(cmd);
 
         with self.output().open("w") as f:

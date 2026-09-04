@@ -1,12 +1,12 @@
 # DIRECTORIES
 oc_ds_converter_dir: "../oc_ds_converter/oc_ds_converter"
 oc_virtuoso_utilities_dir: "../virtuoso_utilities/virtuoso_utilities"
-oc_meta_preprocessing_dir: "../oc_meta/oc_meta/run/meta/preprocess_input.py"
-oc_meta_dir: "../oc_meta/oc_meta/run/meta_process.py"
-oc_meta_dir_error: "../oc_meta/oc_meta/run/upload/on_triplestore.py"
-oc_meta_convert_citations_dir: "../oc_meta/oc_meta/run/meta/convert_citations.py"
-oc_meta_verification_dir: "../oc_meta/oc_meta/run/meta/check_results.py"
-oc_meta_csv_dir: "../oc_meta/oc_meta/run/meta/generate_csv.py"
+oc_meta_dir: "../oc_meta"
+oc_meta_preprocessing_dir: "oc_meta.run.meta.preprocess_input"
+oc_meta_process_dir: "oc_meta.run.meta_process"
+oc_meta_verification_dir: "oc_meta.run.meta.check_results"
+oc_meta_csv_dir: "oc_meta.run.meta.generate_csv"
+oc_meta_convert_citations_dir: "oc_meta.run.meta.convert_citations"
 meta2redis_dir: "../index/scripts/meta2redis.py"
 oc_index_config_dir: "../index/config.ini"
 oc_index_cnc_dir: "../index/scripts/cnc.py"
@@ -55,6 +55,13 @@ qlever_oc_meta_loc: "../oc_meta"
 qlever_image: "docker.io/adfreiburg/qlever:commit-5c6a72a"
 qlever_workers: 12
 qlever_stxxl_memory: "50G"
+
+qlever_index_settings:
+  num-triples-per-batch: 10000000
+  locale:
+    language: "en"
+    country: "US"
+    ignore-punctuation: true
 
 # META
 
