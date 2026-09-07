@@ -1,4 +1,5 @@
 .vscode
+logs/
 indices/
 tokens/
 dir/input/converted/

@@ -7,11 +7,12 @@ oc_meta_process_dir: "oc_meta.run.meta_process"
 oc_meta_verification_dir: "oc_meta.run.meta.check_results"
 oc_meta_csv_dir: "oc_meta.run.meta.generate_csv"
 oc_meta_convert_citations_dir: "oc_meta.run.meta.convert_citations"
-meta2redis_dir: "../index/scripts/meta2redis.py"
-oc_index_config_dir: "../index/config.ini"
-oc_index_cnc_dir: "../index/scripts/cnc.py"
-oc_index_cits2redis_dir: "../index/scripts/cits2redis.py"
-oc_index_dumpindex_dir: "../index/scripts/dump_index.py"
+oc_index_dir: "../index"
+meta2redis_dir: "oc_index.scripts.meta2redis"
+oc_index_config_dir: "dir/temp/index-config.ini"
+oc_index_cnc_dir: "oc_index.scripts.cnc"
+oc_index_cits2redis_dir: "oc_index.scripts.cits2redis"
+oc_index_dumpindex_dir: "oc_index.scripts.dump_index"
 
 # OC_DS_CONVERTER
 index_download_uri: "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1"
@@ -216,13 +217,15 @@ index_identifier_omid: oc.index.identifier.omid:OMIDManager
 # If set to 1 the logs will be printed in console, by default
 # they are only saved in ~/.opencitations/index/logs
 index_logging_verbose: 1
+index_logging_logdir: dir/temp/index-logs
 
 # Redis data source info
+index_redis_container: "index-redis"
 index_redis_host: 127.0.0.1
 index_redis_port: 9669
 index_redis_batch_size: 10000
 
-index_dump_output: ../oc_autoworkflow/dir/output/index
+index_dump_output: ../oc_workflow/dir/output/index
 
 # ORCID API key to be used to query the ORCID API
 index_cnc_orcid: 

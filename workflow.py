@@ -47,6 +47,7 @@ oc_meta_process_dir = None;
 oc_meta_verification_dir = None;
 oc_meta_csv_dir = None;
 oc_meta_convert_citations_dir = None;
+oc_index_dir = None;
 meta2redis_dir = None;
 oc_index_config_dir = None;
 oc_index_cnc_dir = None;
@@ -111,6 +112,8 @@ prov_virtuoso_detach = None;
 prov_virtuoso_wait_ready = None;
 prov_virtuoso_enable_write_permissions = None;
 prov_virtuoso_force_remove = None;
+index_redis_container = None;
+index_redis_port = None;
 index_service = None;
 index_cnc_processes = None;
 index_date = None;
@@ -1470,29 +1473,6 @@ class Meta2Redis(luigi.Task):
         return luigi.LocalTarget(self.param)
 
     def run(self):
-        # run redis in docker
-        docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
-        # run meta2redis
-        cmd = ["python", meta2redis_dir, "--dump", meta_output_dir + "/ocmetacsv_output"];
-        run(cmd);
-
-        with self.output().open("w") as f:
-            f.write("ok\n");
-
-class OCIndexCNC(luigi.Task):
-    param = luigi.PathParameter(default = "dir/temp/index_cnc/ocindex-data/success.txt");
-
-    def requires(self):
-        return Meta2Redis(param = "dir/temp/meta2redis.txt");
-
-    def output(self):
-        return luigi.LocalTarget(self.param);
-
-    def run(self):
         # runtime generation of config.ini
         YAML_IN  = Path("config.yaml");
         INI_OUT  = Path(oc_index_config_dir);
@@ -1509,6 +1489,7 @@ class OCIndexCNC(luigi.Task):
 
             # LOGGING 
             "index_logging_verbose": ("logging", "verbose"),
+            "index_logging_logdir": ("logging", "logdir"),
 
             # DUMP
             "index_dump_output": ("dump", "output"),
@@ -1569,9 +1550,31 @@ class OCIndexCNC(luigi.Task):
         INI_OUT.parent.mkdir(parents=True, exist_ok=True)
         with INI_OUT.open("w", encoding="utf-8") as f:
             ini.write(f, space_around_delimiters=False)
+        # run redis in docker
+        docker_rm(meta_redis_container);
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{index_redis_port}:6379", oc_ds_converter_redis_image]);
+        wait_for_port("localhost", index_redis_port);
+        print(f"Redis ready at redis://localhost:{index_redis_port}");
 
+        # run meta2redis
+        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(meta2redis_dir), "--dump", meta_output_dir + "/rdf/rdf", "--config", oc_index_config_dir];
+        run(cmd);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class OCIndexCNC(luigi.Task):
+    param = luigi.PathParameter(default = "dir/temp/index_cnc/ocindex-data/success.txt");
+
+    def requires(self):
+        return Meta2Redis(param = "dir/temp/meta2redis.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
         # run cnc.py
-        cmd = ["python", oc_index_cnc_dir, "--input", input_dir + "/index", "--intype", "CSV", "-c", "INDEX", "-s", index_service, "--output", temp_dir + "/index_cnc", "--processes", str(index_cnc_processes)];
+        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_cnc_dir), "--input", input_dir + "/index", "--intype", "CSV", "-c", "INDEX", "-s", index_service, "--output", temp_dir + "/index_cnc", "--processes", str(index_cnc_processes), "--config", oc_index_config_dir];
         run(cmd);
 
         with self.output().open("w") as f:
@@ -1590,7 +1593,7 @@ class OCIndexCits2Redis(luigi.Task):
         # run cits2redis.py
         now = datetime.now();
         dump = "dir/temp/index_cnc/ocindex-data/data/rdf/" + now.strftime("%Y") + "/" + now.strftime("%m");
-        cmd =["python", oc_index_cits2redis_dir, "--dump", dump, "--intype", "TTL"];
+        cmd =["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_cits2redis_dir), "--dump", dump, "--intype", "TTL", "--config", oc_index_config_dir];
         run(cmd);
 
         with self.output().open("w") as f:
@@ -1607,7 +1610,7 @@ class OCIndexDump(luigi.Task):
 
     def run(self):
         # run dump_index.py
-        cmd = ["python", oc_index_dumpindex_dir, "-d", index_date, "--workers", str(index_dumpindex_workers)];
+        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_dumpindex_dir), "-d", index_date, "--workers", str(index_dumpindex_workers), "--config", oc_index_config_dir];
         run(cmd);
 
         with self.output().open("w") as f:
@@ -1658,10 +1661,10 @@ if __name__ == "__main__":
         OCMetaVerification(),
         OCMetaCsv(),
         OCMetaConvertCitations(),
-        #Meta2Redis(),
-        #OCIndexCNC(),
-        #OCIndexCits2Redis(),
-        #OCIndexDump(),
+        Meta2Redis(),
+        OCIndexCNC(),
+        OCIndexCits2Redis(),
+        OCIndexDump(),
         #VirtuosoDump(),
         #CleanUp()
     ];
