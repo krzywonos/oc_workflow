@@ -1574,8 +1574,31 @@ class OCIndexCNC(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
+        # change csv headers to ones accepted by cnc.py
+        # target_dir = Path(__file__).resolve().parent / "dir" / "temp" / "index-validated"
+
+        # OLD_HEADER = "citing_id,cited_id"
+        # NEW_HEADER = "citing,cited"
+
+        # for csv_path in target_dir.glob("*.csv"):
+        #     lines = csv_path.read_text(encoding="utf-8").splitlines(keepends=True)
+        #     if not lines:
+        #         print(f"skipped (empty): {csv_path.name}")
+        #         continue
+
+        #     first = lines[0]
+        #     stripped = first.rstrip("\r\n")
+        #     if stripped != OLD_HEADER:
+        #         print(f"skipped (unexpected header '{stripped}'): {csv_path.name}")
+        #         continue
+
+        #     ending = first[len(stripped):]          # preserve original line ending
+        #     lines[0] = NEW_HEADER + ending
+        #     csv_path.write_text("".join(lines), encoding="utf-8")
+        #     print(f"updated: {csv_path.name}")
+        
         # run cnc.py
-        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_cnc_dir), "--input", input_dir + "/index", "--intype", "CSV", "-c", "INDEX", "-s", index_service, "--output", temp_dir + "/index_cnc", "--processes", str(index_cnc_processes), "--config", oc_index_config_dir];
+        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_cnc_dir), "--input", temp_dir + "/index-validated", "--intype", "CSV", "-c", "INDEX", "-s", index_service, "--output", temp_dir + "/index_cnc", "--processes", str(index_cnc_processes), "--config", oc_index_config_dir];
         run(cmd);
 
         with self.output().open("w") as f:
