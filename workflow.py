@@ -263,12 +263,12 @@ def get_nested_yaml(
     >>> get_nested_yaml(cfg, "redis.db", default=0)
     0
     """
-    cur = cfg
+    cur = cfg;
     for part in dotted.split("."):
         if not isinstance(cur, dict) or part not in cur:
-            return default
-        cur = cur[part]
-    return cur
+            return default;
+        cur = cur[part];
+    return cur;
 
 def expect_in(
     cfg: dict,
@@ -331,36 +331,6 @@ def expect_in(
 
     cfg[name] = val;
     return val;
-
-def notify(title: str, message: str, success: bool = True):
-    """
-    Creates a system notification pop-up with the result of the workflow.
-    
-    Parameters
-    ----------
-    title: str
-        Title of the pop-up.
-    message: str
-        Message of the pop-up.
-    success: bool, optional
-        Boolean indicating whether the workflow has completed successfully.
-    """
-    system = platform.system();
-
-    if system == "Windows":
-        icon = 0x40 if success else 0x10  # Info / Error
-        ctypes.windll.user32.MessageBoxW(0, message, title, icon);
-
-    elif system == "Darwin":  # macOS
-        script = f'display notification "{message}" with title "{title}"';
-        subprocess.run(["osascript", "-e", script]);
-
-    elif system == "Linux":
-        icon = "dialog-information" if success else "dialog-error";
-        subprocess.run(["notify-send", title, message, "-i", icon]);
-
-    else:
-        print(f"{title}: {message}");
 
 def clean_directory_except(
         base_dir: str | Path, 
@@ -1737,12 +1707,12 @@ if __name__ == "__main__":
         );
 
         if ok:
-            notify("Workflow Status", "Workflow finished.", True);
+            print("Workflow finished successfully.");
             raise SystemExit(0);
         else:
-            notify("Workflow Status", "Workflow finished.", False);
+            print("Workflow failed.");
             raise SystemExit(1);
 
     except Exception as e:
-        notify("Workflow Status", f"Workflow finished:\n{str(e)}", False);
+        print(f"Workflow finished with errors:\n{str(e)}");
         raise;
