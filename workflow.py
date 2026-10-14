@@ -51,6 +51,7 @@ oc_index_dir = None;
 meta2redis_dir = None;
 oc_index_config_dir = None;
 oc_index_cnc_dir = None;
+oc_index_editrdf_dir = None;
 oc_index_cits2redis_dir = None;
 oc_index_dumpindex_dir = None;
 oc_index_config_dir = None;
@@ -1571,6 +1572,13 @@ class OCIndexCNC(luigi.Task):
         cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_cnc_dir), "--input", temp_dir + "/index-validated", "--intype", "CSV", "-c", "INDEX", "-s", index_service, "--output", temp_dir + "/index_cnc", "--processes", str(index_cnc_processes), "--config", oc_index_config_dir];
         run(cmd);
 
+        now = datetime.now();
+        dump = "dir/temp/index_cnc/ocindex-data/data/rdf/" + now.strftime("%Y") + "/" + now.strftime("%m");
+
+        # for now prov#atLocation is added in as separate script
+        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_editrdf_dir), "--convert", "index", "--input", dump, "--output", "dir/temp/index_editrdf"];
+        run(cmd);
+
         with self.output().open("w") as f:
             f.write("ok\n");
 
@@ -1584,43 +1592,8 @@ class OCIndexCits2Redis(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # generate missing prov#atLocation for CNC output files
-        now = datetime.now();
-        YYYY = str(now.year);
-        MM = f"{now.month:02d}";
-        target_dir = Path(__file__).resolve().parent / "dir" / "temp" / "index_cnc" / "ocindex-data" / "data" / "rdf" / YYYY / MM
-
-        PREDICATE = "<http://www.w3.org/ns/prov#atLocation>"
-        OBJECT = "<https://w3id.org/oc/index/index/>"
-
-        for ttl_path in target_dir.glob("*.ttl"):
-            lines = ttl_path.read_text(encoding="utf-8").splitlines();
-            out = [];
-            block = [];
-
-            def flush():
-                if not block:
-                    return;
-                subject = block[0].split(" ", 1)[0];
-                out.extend(block);
-                out.append(f"{subject} {PREDICATE} {OBJECT} .");
-                block.clear();
-
-            for line in lines:
-                if line.strip():
-                    block.append(line);
-                else:
-                    flush();
-                    out.append(line);
-            flush();
-
-            ttl_path.write_text("\n".join(out) + "\n", encoding="utf-8");
-            print(f"updated: {ttl_path.name} ({len(out)} lines)");
-
         # run cits2redis.py
-        now = datetime.now();
-        dump = "dir/temp/index_cnc/ocindex-data/data/rdf/" + now.strftime("%Y") + "/" + now.strftime("%m");
-        cmd =["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_cits2redis_dir), "--dump", dump, "--intype", "TTL", "--config", oc_index_config_dir];
+        cmd =["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_cits2redis_dir), "--dump", "dir/temp/index_editrdf", "--intype", "TTL", "--config", oc_index_config_dir]; # change --dump once edit_rdf functionality is moved to cnc  
         run(cmd);
 
         with self.output().open("w") as f:

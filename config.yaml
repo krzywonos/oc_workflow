@@ -11,6 +11,7 @@ oc_index_dir: "../index"
 meta2redis_dir: "oc_index.scripts.meta2redis"
 oc_index_config_dir: "dir/temp/index-config.ini"
 oc_index_cnc_dir: "oc_index.scripts.cnc"
+oc_index_editrdf_dir: "oc_index.scripts.edit_rdf"
 oc_index_cits2redis_dir: "oc_index.scripts.cits2redis"
 oc_index_dumpindex_dir: "oc_index.scripts.dump_index"
 
