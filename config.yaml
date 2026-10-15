@@ -323,16 +323,18 @@ patches_responsible_agent: https://w3id.org/oc/meta/prov/pa/2
 oc_alignoa_identifiers_only: True
 oc_alignoa_rdf_files_only: True
 oc_alignoa_patch_dir: ..//oc_alignoa/oc_alignoa
-oc_alignoa_config_dir: dir/temp/oc_alignoa_config.yaml 
+oc_alignoa_config_dir: dir/temp/oc_alignoa_config.yaml
+# needs to be the same as the start of oc_alignoa_openalex_works_inp_dir and oc_alignoa_openalex_sources_inp_dir
+oc_alignoa_dump_dir: dir/temp/openalex_dump/data/jsonl
 
 oc_alignoa_meta_tables_meta_dump_zip: ""
 oc_alignoa_meta_tables_meta_ids_out: "meta_ids"
 oc_alignoa_meta_tables_all_rows: True
 
-oc_alignoa_openalex_works_inp_dir: "openalex_dump/data/works"
+oc_alignoa_openalex_works_inp_dir: "dir/temp/openalex_dump/data/jsonl/works"
 oc_alignoa_openalex_works_out_dir: "openalex_tables/works"
 oc_alignoa_openalex_works_entity_type: "work"
-oc_alignoa_openalex_sources_inp_dir: "openalex_dump/data/sources"
+oc_alignoa_openalex_sources_inp_dir: "dir/temp/openalex_dump/data/jsonl/sources"
 oc_alignoa_openalex_sources_out_dir: "openalex_tables/sources"
 oc_alignoa_openalex_sources_entity_type: "source"
 

@@ -14,6 +14,7 @@ from typing import Callable;
 # CONFIG.YAML VARIABLES
 oc_alignoa_patch_dir = None;
 oc_alignoa_config_dir = None;
+oc_alignoa_dump_dir = None;
 
 # HELPER FUNCTIONS
 def wait_for_port(
@@ -266,6 +267,10 @@ class Patch_OC_Align_OA(luigi.Task):
         return luigi.LocalTarget(self.param);
 
     def run(self):
+        # downloading the dump using aws
+        cmd = ["aws", "s3", "sync", "s3://openalex/data/jsonl", str(oc_alignoa_dump_dir), "--no-sign-request"];
+        run(cmd);
+
         # generate config file for oc_alignoa
         YAML_IN = Path(__file__).resolve().parent / "config.yaml";
         YAML_OUT  = Path(oc_alignoa_config_dir);
