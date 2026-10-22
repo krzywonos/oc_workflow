@@ -5,6 +5,7 @@ import socket;
 import subprocess;
 import time;
 import yaml;
+import zipfile;
 from multiprocessing import freeze_support;
 from pathlib import Path;
 from ruamel import yaml;
@@ -15,6 +16,8 @@ from typing import Callable;
 oc_alignoa_patch_dir = None;
 oc_alignoa_config_dir = None;
 oc_alignoa_dump_dir = None;
+oc_alignoa_meta_tables_meta_dump_zip = None;
+meta_base_output_dir = None;
 
 # HELPER FUNCTIONS
 def wait_for_port(
@@ -223,7 +226,8 @@ def load_config():
     # path to YAML
     CONFIG_PATH = Path("config.yaml");
     # load
-    cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {};
+    config = yaml.YAML(typ="safe", pure=True)
+    cfg = config.load(CONFIG_PATH.read_text(encoding="utf-8")) or {};
     errors = [];
 
     validation_type = expect_in(cfg, "validation_type", errors, allowed = {0, 1, 2}, cast = int);
@@ -268,18 +272,19 @@ class Patch_OC_Align_OA(luigi.Task):
 
     def run(self):
         # downloading the dump using aws
-        cmd = ["aws", "s3", "sync", "s3://openalex/data/jsonl", str(oc_alignoa_dump_dir), "--no-sign-request"];
-        run(cmd);
+        #cmd = ["aws", "s3", "sync", "s3://openalex/data/jsonl", str(oc_alignoa_dump_dir), "--no-sign-request"];
+        #run(cmd);
 
         # generate config file for oc_alignoa
         YAML_IN = Path(__file__).resolve().parent / "config.yaml";
         YAML_OUT  = Path(oc_alignoa_config_dir);
-        cfg = yaml.safe_load(YAML_IN.read_text(encoding="utf-8")) or {};
+        config = yaml.YAML(typ="safe", pure=True)
+        cfg = config.load(YAML_IN.read_text(encoding="utf-8")) or {};
         out= {};
 
         KEY_MAP = {
             "oc_alignoa_meta_tables_meta_dump_zip": ("meta_tables", "meta_dump_zip"),
-            "oc_alignoa_meta_tables_meta_ids_out": ("meta_tables", "ids_out"),
+            "oc_alignoa_meta_tables_meta_ids_out": ("meta_tables", "meta_ids_out"),
             "oc_alignoa_meta_tables_all_rows": ("meta_tables", "all_rows"),
             "oc_alignoa_openalex_works_inp_dir": ("openalex_works", "inp_dir"),
             "oc_alignoa_openalex_works_out_dir": ("openalex_works", "out_dir"),
@@ -326,11 +331,30 @@ class Patch_OC_Align_OA(luigi.Task):
         # write oc_alignoa_config.yaml
         YAML_OUT.parent.mkdir(parents=True, exist_ok=True);
         with YAML_OUT.open("w", encoding="utf-8") as f:
-            yaml.safe_dump(out, f, sort_keys=False, allow_unicode=True);
+            config = yaml.YAML();
+            config.dump(out, f);
+
+        # TODO: discussing zipping ocmetacsv output, probably to be moved to the main workflow
+        base = Path(__file__).resolve().parent;
+        csv_dir = (base / meta_base_output_dir / "ocmetacsv_output").resolve();
+        zip_path = (base / oc_alignoa_meta_tables_meta_dump_zip).resolve();
+
+        csv_files = sorted(csv_dir.glob("*.csv"));
+        if not csv_files:
+            raise FileNotFoundError(f"no CSV files found in {csv_dir}");
+
+        zip_path.parent.mkdir(parents=True, exist_ok=True);
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+            for csv_path in csv_files:
+                zf.write(csv_path, arcname=csv_path.name);
+
+        print(f"zipped {len(csv_files)} CSV files into {zip_path}");
 
         # run the patch - check if main is called correctly here
-        cmd = ["uv", "run", "--project", str(oc_alignoa_patch_dir), "-m", "oc_alignoa.main", "-c", str(oc_alignoa_config_dir)];
-        run(cmd);
+        alignoa_dir = (Path(__file__).resolve().parent / oc_alignoa_patch_dir).resolve()
+        config_path = (Path(__file__).resolve().parent / oc_alignoa_config_dir).resolve()
+        cmd = ["poetry", "run", "python", "-m", "oc_alignoa.main", "-c", str(config_path)];
+        run(cmd, cwd=alignoa_dir);
         
         with self.output().open("w") as f:
             f.write("ok\n");
