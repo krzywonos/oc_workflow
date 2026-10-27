@@ -1,45 +1,83 @@
 # DIRECTORIES
+# relative directory of oc_ds_converter
 oc_ds_converter_dir: "../oc_ds_converter/oc_ds_converter"
+# relative directory of virtuoso_utilities - deprecated
 oc_virtuoso_utilities_dir: "../virtuoso_utilities/virtuoso_utilities"
+# relative directory of Meta
 oc_meta_dir: "../oc_meta"
+# directory of Meta preprocessing script inside Meta repository
 oc_meta_preprocessing_dir: "oc_meta.run.meta.preprocess_input"
+# directory of Meta processing script inside Meta repository
 oc_meta_process_dir: "oc_meta.run.meta_process"
+# directory of Meta verification script inside Meta repository
 oc_meta_verification_dir: "oc_meta.run.meta.check_results"
+# directory of Meta CSV generation script inside Meta repository
 oc_meta_csv_dir: "oc_meta.run.meta.generate_csv"
+# directory of Meta citation convertion script inside Meta repository
 oc_meta_convert_citations_dir: "oc_meta.run.meta.convert_citations"
+# relative directory of Index
 oc_index_dir: "../index"
+# directory of Index Meta2Redis script inside Index repository
 meta2redis_dir: "oc_index.scripts.meta2redis"
+# directory of the Index config file (generated at runtime)
 oc_index_config_dir: "dir/temp/index-config.ini"
+# directory of Index CNC script inside Index repository
 oc_index_cnc_dir: "oc_index.scripts.cnc"
+# directory of Index RDF enriching script inside Index repository
 oc_index_editrdf_dir: "oc_index.scripts.edit_rdf"
+# directory of Index loading citations to Redis script inside Index repository
 oc_index_cits2redis_dir: "oc_index.scripts.cits2redis"
+# directory of Index database dumping script inside Index repository
 oc_index_dumpindex_dir: "oc_index.scripts.dump_index"
 
 # OC_DS_CONVERTER
+# URI of DOI-ORCID index
 index_download_uri: "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1"
+# URI of Crossref dump
 crossref_download_uri: "https://api.crossref.org/snapshots/monthly/{YYYY}/{MM}/all.json.tar.gz"
+# URI of Datacite dump
 datacite_generate_email_uri: "https://datafiles.datacite.org/datafiles/public-2025"
+# URI of JALC dump
 jalc_download_uri: "https://japanlinkcenter.org/tech/rest/jalc_20260401.zip"
+# URI of Pubmed dump
 pubmed_download_uri: "https://nih.figshare.com/ndownloader/articles/31920609/versions/1"
+# URI 1/2 of OpenAIRE dump
 openaire_download_uri_1: "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1"
+# URI 2/2 of OpenAIRE dump
 openaire_download_uri_2: "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1"
 
+# Docker image name of Redis used by oc_ds_converter
 oc_ds_converter_redis_image: "redis:8.8.0-alpine"
+# Docker container name for Redis used by oc_ds_converter
 oc_ds_converter_redis_container: "oc-ds-converter-redis"
 
+# IP of Redis connection for oc_ds_converter. default: 127.0.0.1
 oc_ds_converter_redis_host: 127.0.0.1
+# Port of Redis connection for oc_ds_converter. default: 9669
 oc_ds_converter_redis_port: 9669
+# Password of Redis connection for oc_ds_converter. default: empty string
 oc_ds_converter_redis_password: ""
+# Maximum number of SPARQL queries made in one batch on Redis. default: 10000 
 oc_ds_converter_redis_batch_size: 10000
+# Filename and location for Redis database with responsible agents. default: redis_db/DB-META-RA.rdb
 oc_ds_converter_database0_dbfilename: redis_db/DB-META-RA.rdb
+# Redis number for database with responsible agents. default: 11
 oc_ds_converter_database0_db: 11
+# Filename and location for Redis database with bibliographic resources. default: redis_db/DB-META-BR.rdb
 oc_ds_converter_database1_dbfilename: redis_db/DB-META-BR.rdb
+# Redis number for database with bibliographic resources. default: 10
 oc_ds_converter_database1_db: 10
+# Filename and location for Redis database with processes. default: redis_db/PROCESS-DB.rdb
 oc_ds_converter_database2_dbfilename: redis_db/PROCESS-DB.rdb
+# Redis number for database with processes. default: 13
 oc_ds_converter_database2_db: 13
+# Filename and location for Redis database with DOI-ORCID index. default: redis_db/DOI-ORCID-INDEX.rdb
 oc_ds_converter_database3_dbfilename: redis_db/DOI-ORCID-INDEX.rdb
+# Redis number for database with DOI-ORCID index. default: 14
 oc_ds_converter_database3_db: 14
+# Filename and location for Redis database with publishers. default: redis_db/PUBLISHERS-INDEX.rdb
 oc_ds_converter_database4_dbfilename: redis_db/PUBLISHERS-INDEX.rdb
+# Redis number for database with publishers. default: 15
 oc_ds_converter_database4_db: 15
 
 
@@ -51,14 +89,22 @@ validation_type: 2
 validation_elimination: "line"
 
 # DATABASE SWITCH ON
+# Prefix for the names of the QLever files
 qlever_settings_name: "meta-data"
+# Relative directory where QLever files will be stored 
 qlever_index_dir: "indices"
+# Relative directory of the Meta repository
 qlever_oc_meta_loc: "../oc_meta"
+# Name of the QLever image used by Docker
 qlever_image: "docker.io/adfreiburg/qlever:commit-5c6a72a"
+# Number of workers used by QLever. default: 12
 qlever_workers: 12
+# Maximum amount of memory used by QLever. default: 50G
 qlever_stxxl_memory: "50G"
 
+# settings for QLever indexing
 qlever_index_settings:
+  # Maximum number of triples stored per batch. default: 10000000
   num-triples-per-batch: 10000000
   locale:
     language: "en"
@@ -68,13 +114,21 @@ qlever_index_settings:
 # META
 
 # blazegraph container info for META and PROV generation
+# Name of the Docker container used for metadata 
 triplestore_container_1: "fuseki_meta"
+# Name of the Docker container used for provenance information
 triplestore_container_2: "fuseki_prov"
+# Port used by the Docker container used for metadata
 triplestore_port_1: 19999
+# Port used by the Docker container used for provenance information
 triplestore_port_2: 8803
+# Relative directory for the storage of Docker container used for metadata
 triplestore_data_dir_1: "dir/temp/fuseki_meta"
+# Relative directory for the storage of Docker container used for provenance information
 triplestore_data_dir_2: "dir/temp/fuseki_prov"
+# Docker image of a triplestore used for Meta processing
 triplestore_image: "stain/jena-fuseki"
+# Dataset of the triplestore used for Meta processing
 triplestore_dataset: "ds"
 
 # directory where the meta_config.yaml will be generated
@@ -211,21 +265,30 @@ index_date: "20251014"
 index_dumpindex_workers: 1 
 
 # INDEX - INFORMATION FOR CONFIG.INI
+# Location of the PMIDManager class inside the Index repository
 index_identifier_pmid: oc.index.identifier.pmid:PMIDManager
+# Location of the DOIManager class inside the Index repository
 index_identifier_doi: oc.index.identifier.doi:DOIManager
+# Location of the OMIDManager class inside the Index repository
 index_identifier_omid: oc.index.identifier.omid:OMIDManager
 
 # If set to 1 the logs will be printed in console, by default
-# they are only saved in ~/.opencitations/index/logs
+# they are only saved in index_logging_logdir
 index_logging_verbose: 1
+# Relative directory for Index logging
 index_logging_logdir: dir/temp/index-logs
 
 # Redis data source info
+# Name of the Redis container used for Index processing
 index_redis_container: "index-redis"
+# IP of the Redis container used for Index processing. default: 127.0.0.1
 index_redis_host: 127.0.0.1
+# Port of the Redis container used for Index processing. default: 9669
 index_redis_port: 9669
+# Maximum number of SPARQL queries made in one batch on Eedis. default: 10000 
 index_redis_batch_size: 10000
 
+# Relative (from Index) directory where the Index dump will be stored
 index_dump_output: ../oc_workflow/dir/output/index
 
 # ORCID API key to be used to query the ORCID API
@@ -271,100 +334,178 @@ index_cnc_service_template_datasource:
 # The identifier used for cited and citing
 index_cnc_service_template_identifier:
 
+# Prefix for INDEX
 index_index_prefix:
+# Location inside the Index repository of the parser to use for reading citation data for INDEX.
 index_index_parser: oc.index.parsing.index:INDEXParser
+# Location inside the Index repository of the validator to use for validating citation data for INDEX.
 index_index_validator: oc.index.validate.index:INDEXValidator
+# The URL of the source from where the citation data have been extracted for INDEX.
 index_index_source: https://api.crossref.org/snapshots/monthly/2022/10
+# The URL of the agent providing or processing the citation data for INDEX.
 index_index_agent: https://w3id.org/oc/index/prov/pa/1
+# The base URL of the INDEX dataset
 index_index_baseurl: https://w3id.org/oc/index/
+# The base URL of the identifier of citing and cited entities, if any, for INDEX.
 index_index_idbaseurl: https://w3id.org/oc/meta/
+# The name of the service that will make the citation data available, for INDEX.
 index_index_service: OpenCitations Index
+# The type of datasource to use for INDEX. The available datasources are csv and redis
 index_index_datasource: redis
+# Redis database number used for the storage of the citation data. default: 12
 index_index_db: 12
+# The identifier used for cited and citing for INDEX.
 index_index_identifier: omid
 
+# Location inside the Index repository of the parser to use for reading citation data for OROCI.
 index_oroci_parser: oc.index.parsing.openaire:OpenaireParser
+# Location inside the Index repository of the validator to use for validating citation data for OROCI.
 index_oroci_validator: 
+# The URL of the source from where the citation data have been extracted for OROCI.
 index_oroci_source: https://doi.org/10.5281/zenodo.7845968
+# The URL of the published dump of OROCI. 
 index_oroci_ocdump: 
+# The name of the service that will make the citation data available, for OROCI.
 index_oroci_service: "OpenCitations Index: OROCI"
 
+# Location inside the Index repository of the parser to use for reading citation data for COCI.
 index_coci_parser: oc.index.parsing.crossref:CrossrefParser
+# The URL of the source from where the citation data have been extracted for COCI.
 index_coci_source: https://api.crossref.org/snapshots/monthly/2023/09/all.json.tar.gz
+# The URL of the published dump of COCI. 
 index_coci_ocdump: https://doi.org/10.6084/m9.figshare.6741422.v19
+# The name of the service that will make the citation data available, for COCI.
 index_coci_service: "OpenCitations Index: COCI"
+# The identifier used for cited and citing for COCI.
 index_coci_identifier: doi
 
+# The URL of the source from where the citation data have been extracted for JOCI.
 index_joci_source: https://api.japanlinkcenter.org/
 
+# Location inside the Index repository of the parser to use for reading citation data for POCI.
 index_poci_parser: oc.index.parsing.nih:NIHParser
+# The URL of the source from where the citation data have been extracted for POCI.
 index_poci_source: https://doi.org/10.35092/yhjc.c.4586573
+# The URL of the published dump of POCI. 
 index_poci_ocdump: https://doi.org/10.6084/m9.figshare.21776351.v1
+# The name of the service that will make the citation data available, for POCI.
 index_poci_service: "OpenCitations Index: POCI"
+# The identifier used for cited and citing for POCI.
 index_poci_identifier: pmid
 
+# Location inside the Index repository of the parser to use for reading citation data for CROCI.
 index_croci_parser: oc.index.parsing.crowdsourced:CrowdsourcedParser
+# The URL of the source from where the citation data have been extracted for CROCI.
 index_croci_source: https://doi.org/10.5281/zenodo.3832935
+# The URL of the published dump of CROCI. 
 index_croci_ocdump: https://doi.org/10.5281/zenodo.3832935
+# The name of the service that will make the citation data available, for CROCI.
 index_croci_service: "OpenCitations Index: CROCI"
+# The identifier used for cited and citing for CROCI.
 index_croci_identifier: doi
 
+# Location inside the Index repository of the parser to use for reading citation data for DOCI.
 index_doci_parser: oc.index.parsing.datacite:DataciteParser
+# The URL of the source from where the citation data have been extracted for DOCI.
 index_doci_source: https://archive.org/details/datacite_dump_20211022
+# The URL of the published dump of DOCI. 
 index_doci_ocdump: https://doi.org/10.6084/m9.figshare.21707342.v1
+# The name of the service that will make the citation data available, for DOCI.
 index_doci_service: "OpenCitations Index: DOCI"
+# The identifier used for cited and citing for DOCI.
 index_doci_identifier: doi
 
 # PATCHES
 
+# URL of the agent responsible for patches
 patches_responsible_agent: https://w3id.org/oc/meta/prov/pa/2
 
 # oc_alignoa settings
+# Map solely identifiers
 oc_alignoa_identifiers_only: True
+# Use only RDF files for mapping OpenAlex and OpenCitations' identifiers
 oc_alignoa_rdf_files_only: True
+# Relative location of the oc_alignoa patches
 oc_alignoa_patch_dir: ..//oc_alignoa//oc_alignoa
+# Relative location of the oc_alignoa configuration file generated at runtime
 oc_alignoa_config_dir: dir/temp/oc_alignoa_config.yaml
 
+# relative directory (from the oc_alignoa script) where the OpenAlex dump is stored 
 # needs to be the same as the start of oc_alignoa_openalex_works_inp_dir and oc_alignoa_openalex_sources_inp_dir
 oc_alignoa_dump_dir: ../../oc_workflow/dir/temp/openalex_dump/data/jsonl
 
-# relative location of the zip with Meta dump - default: ../../thisFolderName + meta_base_output_dir + /ocmetacsv_output/zipped + name of the zip file containing the Meta dump
-oc_alignoa_meta_tables_meta_dump_zip: "../../oc_workflow/dir/output/meta/ocmetacsv_output/zipped/meta_dump.zip"
-oc_alignoa_meta_tables_meta_ids_out: "meta_ids"
+# relative location (from the oc_alignoa script) of the zip with Meta dump - default: ../../thisFolderName + meta_base_output_dir + /ocmetacsv_output/zipped + name of the zip file containing the Meta dump
+oc_alignoa_meta_tables_meta_dump_zip: "../oc_workflow/dir/output/meta/ocmetacsv_output/zipped/meta_dump.zip"
+# relative location (from the oc_alignoa script) where the output of oc_alignoa will be stored
+oc_alignoa_meta_tables_meta_ids_out: "../oc_workflow/dir/output/oc_alignoa"
+# process all rows inside the Meta dump CSV files
 oc_alignoa_meta_tables_all_rows: True
 
+# relative location (from the oc_alignoa script) for works from the OpenAlex dump in JSONL format
 oc_alignoa_openalex_works_inp_dir: "../../oc_workflow/dir/temp/openalex_dump/data/jsonl/works"
+# location of the output of oc_alignoa on works
 oc_alignoa_openalex_works_out_dir: "openalex_tables/works"
+# entity type of OpenAlex works. should be left as "work"
 oc_alignoa_openalex_works_entity_type: "work"
+# relative location (from the oc_alignoa script) for sources from the OpenAlex dump in JSONL format
 oc_alignoa_openalex_sources_inp_dir: "../../oc_workflow/dir/temp/openalex_dump/data/jsonl/sources"
+# location of the output of oc_alignoa on sources
 oc_alignoa_openalex_sources_out_dir: "openalex_tables/sources"
+# entity type of OpenAlex sources. should be left as "source"
 oc_alignoa_openalex_sources_entity_type: "source"
 
+# input directory for entries using DOI identifiers
 oc_alignoa_db_works_doi_inp_dir: "openalex_tables/works"
+# database where information on entries using DOI identifiers will be stored
 oc_alignoa_db_works_doi_db_path: "openalex.db"
+# type of identifier used for DOI
 oc_alignoa_db_works_doi_id_type: "doi"
+# entity type of entries using DOI identifiers
 oc_alignoa_db_works_doi_entity_type: "work"
+# input directory for entries using PMID identifiers
 oc_alignoa_db_works_pmid_inp_dir: "openalex_tables/works"
+# database where information on entries using PMID identifiers will be stored
 oc_alignoa_db_works_pmid_db_path: "openalex.db"
+# type of identifier used for PMID
 oc_alignoa_db_works_pmid_id_type: "pmid"
+# entity type of entries using PMID identifiers
 oc_alignoa_db_works_pmid_entity_type: "work"
+# input directory for entries using PMCID identifiers
 oc_alignoa_db_works_pmcid_inp_dir: "openalex_tables/works"
+# database where information on entries using PMCID identifiers will be stored
 oc_alignoa_db_works_pmcid_db_path: "openalex.db"
+# type of identifier used for PMCID
 oc_alignoa_db_works_pmcid_id_type: "pmcid"
+# entity type of entries using PMCID identifiers
 oc_alignoa_db_works_pmcid_entity_type: "work"
+# input directory for entries using ISSN identifiers
 oc_alignoa_db_sources_issn_inp_dir: "openalex_tables/sources"
+# database where information on entries using ISSN identifiers will be stored
 oc_alignoa_db_sources_issn_db_path: "openalex.db"
+# type of identifier used for ISSN
 oc_alignoa_db_sources_issn_id_type: "issn"
+# entity type of entries using ISSN identifiers
 oc_alignoa_db_sources_issn_entity_type: "source"
+# input directory for entries using Wikidata identifiers
 oc_alignoa_db_sources_wikidata_inp_dir: "openalex_tables/sources"
+# database where information on entries using Wikidata identifiers will be stored
 oc_alignoa_db_sources_wikidata_db_path: "openalex.db"
+# type of identifier used for Wikidata
 oc_alignoa_db_sources_wikidata_id_type: "wikidata"
+# entity type of entries using Wikidata identifiers
 oc_alignoa_db_sources_wikidata_entity_type: "source"
 
+# input directory for the mapping process
 oc_alignoa_mapping_inp_dir: "meta_ids/primary_ents"
+# database where mapping information will be stored
 oc_alignoa_mapping_db_path: "openalex.db"
+# output directory for the mapping process
 oc_alignoa_mapping_out_dir: "mapping_output/mapped"
+# output directory for the multimapped identifiers
 oc_alignoa_mapping_multi_mapped_dir: "mapping_output/multi_mapped"
+# output directory for the nonmapped identifiers
 oc_alignoa_mapping_non_mapped_dir: "mapping_output/non_mapped"
+# write entity type information in the mapping files. default: true
 oc_alignoa_mapping_type_field: True
+# process all rows during the mapping process. default: true
 oc_alignoa_mapping_all_rows: True
