@@ -4,7 +4,6 @@ import luigi;
 import socket;
 import subprocess;
 import time;
-import yaml;
 import zipfile;
 from multiprocessing import freeze_support;
 from pathlib import Path;

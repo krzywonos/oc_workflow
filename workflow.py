@@ -535,7 +535,7 @@ def wait_for_sparql(url: str, timeout: int = 60) -> None:
 class PrepareDoiOrcidIndex(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/doi_orcid_index/success.txt");
 
-    def require(self):
+    def requires(self):
         return None;
 
     def output(self):
