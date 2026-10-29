@@ -51,6 +51,11 @@ The workflow calls these through the command line, so they must be installed and
 
 The workflow relies on the other OpenCitations repositories, which must be cloned next to this one. See [Layout](#layout).
 
+### Tokens
+
+Crossref necessitates using a token for accessing their dumps. You need to provide your own token for accessing Crossref in tokens/crossref.txt.
+Datacite provides their dump in form of a link sent by e-mail. This workflow automates generating and opening it via Selenium. You need to provide your own e-mail address, password, and the IMAP of your e-mail provider respectively on separate lines in tokens/email.txt.
+
 ---
 
 ## Layout
