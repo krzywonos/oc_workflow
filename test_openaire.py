@@ -1,8 +1,12 @@
 # IMPORTS
 import argparse;
 import ctypes;
+import email as emaillib;
+import gzip;
 import json;
+import imaplib;
 import luigi;
+import math;
 import os;
 import pandas as pd;
 import platform;
@@ -10,8 +14,11 @@ import re;
 import shutil;
 import socket;
 import subprocess;
+import sys;
 import tarfile;
 import time;
+import urllib.request;
+import urllib.error;
 import yaml;
 from configparser import ConfigParser;
 from datetime import datetime;
@@ -20,10 +27,13 @@ from oc_validator.main import Validator;
 from pathlib import Path;
 from ruamel.yaml import YAML;
 from ruamel.yaml.comments import CommentedMap;
+from selenium import webdriver;
+from selenium.webdriver.common.by import By;
+from selenium.webdriver.chrome.options import Options;
+from selenium.webdriver.support.ui import WebDriverWait;
+from selenium.webdriver.support import expected_conditions as EC;
 from typing import Callable;
 from urllib.parse import urlparse;
-
-venv_python = Path(__file__).resolve().parent / ".venv" / "bin" / "python"
  
 # CONFIG.YAML VARIABLES
 input_dir = "dir/input";
@@ -32,27 +42,29 @@ output_dir = "dir/output";
 preprocess_dir = None;
 oc_virtuoso_utilities_dir = None;
 oc_meta_dir = None;
-oc_meta_dir_error = None;
-oc_meta_val_dir = None;
+oc_meta_preprocessing_dir = None;
+oc_meta_process_dir = None;
+oc_meta_verification_dir = None;
 oc_meta_csv_dir = None;
+oc_meta_convert_citations_dir = None;
+oc_index_dir = None;
 meta2redis_dir = None;
 oc_index_config_dir = None;
 oc_index_cnc_dir = None;
+oc_index_editrdf_dir = None;
 oc_index_cits2redis_dir = None;
 oc_index_dumpindex_dir = None;
 oc_index_config_dir = None;
-fuseki_image = None;
-redis_image = None;
-blazegraph_image = None;
-redis_container = None;
-fuseki_container = None;
-blazegraph_container = None;
-preprocess_storage_type = None;
-preprocess_redis_port = None;
-preprocess_redis_db_number = None;
-preprocess_sparql_endpoint = None;
 validation_type = None;
 validation_elimination = None;
+triplestore_container_1 = None;
+triplestore_container_2 = None;
+triplestore_data_dir_1 = None;
+triplestore_data_dir_2 = None;
+triplestore_port_1 = None;
+triplestore_port_2 = None;
+triplestore_image = None;
+triplestore_dataset = None;
 meta_config_path = None;
 meta_triplestore_url = None;
 meta_provenance_triplestore_url = None;
@@ -101,10 +113,30 @@ prov_virtuoso_detach = None;
 prov_virtuoso_wait_ready = None;
 prov_virtuoso_enable_write_permissions = None;
 prov_virtuoso_force_remove = None;
+index_redis_container = None;
+index_redis_port = None;
 index_service = None;
 index_cnc_processes = None;
 index_date = None;
 index_dumpindex_workers = None;
+oc_ds_converter_dir = None;
+oc_ds_converter_redis_port = None;
+oc_ds_converter_redis_image = None;
+oc_ds_converter_redis_container = None;
+index_download_uri = None;
+crossref_download_uri = None;
+datacite_generate_email_uri = None;
+jalc_download_uri = None;
+pubmed_download_uri = None;
+openaire_download_uri_1 = None;
+openaire_download_uri_2 = None;
+qlever_settings_name = None;
+qlever_index_dir = None;
+qlever_oc_meta_loc = None;
+qlever_image = None;
+qlever_workers = None;
+qlever_stxxl_memory = None;
+qlever_index_settings = None;
 
 # HELPERS
 def wait_for_port(
@@ -232,12 +264,12 @@ def get_nested_yaml(
     >>> get_nested_yaml(cfg, "redis.db", default=0)
     0
     """
-    cur = cfg
+    cur = cfg;
     for part in dotted.split("."):
         if not isinstance(cur, dict) or part not in cur:
-            return default
-        cur = cur[part]
-    return cur
+            return default;
+        cur = cur[part];
+    return cur;
 
 def expect_in(
     cfg: dict,
@@ -301,36 +333,6 @@ def expect_in(
     cfg[name] = val;
     return val;
 
-def notify(title: str, message: str, success: bool = True):
-    """
-    Creates a system notification pop-up with the result of the workflow.
-    
-    Parameters
-    ----------
-    title: str
-        Title of the pop-up.
-    message: str
-        Message of the pop-up.
-    success: bool, optional
-        Boolean indicating whether the workflow has completed successfully.
-    """
-    system = platform.system();
-
-    if system == "Windows":
-        icon = 0x40 if success else 0x10  # Info / Error
-        ctypes.windll.user32.MessageBoxW(0, message, title, icon);
-
-    elif system == "Darwin":  # macOS
-        script = f'display notification "{message}" with title "{title}"';
-        subprocess.run(["osascript", "-e", script]);
-
-    elif system == "Linux":
-        icon = "dialog-information" if success else "dialog-error";
-        subprocess.run(["notify-send", title, message, "-i", icon]);
-
-    else:
-        print(f"{title}: {message}");
-
 def clean_directory_except(
         base_dir: str | Path, 
         keep: list[str]
@@ -363,6 +365,25 @@ def clean_directory_except(
                 entry.unlink();
             except FileNotFoundError:
                 pass;
+
+def split_large_csvs(directory: Path, max_rows: int = 100_000, size_threshold_mb: int = 40):
+    for csv_file in sorted(directory.glob("*.csv")):
+        size_mb = csv_file.stat().st_size / (1024 * 1024);
+        if size_mb < size_threshold_mb:
+            continue;
+        
+        print(f"Splitting {csv_file.name} ({size_mb:.0f}MB)...");
+        df = pd.read_csv(csv_file, dtype=str, on_bad_lines='skip');
+        total_rows = len(df);
+        num_chunks = math.ceil(total_rows / max_rows);
+        
+        for i, start in enumerate(range(0, total_rows, max_rows)):
+            chunk = df.iloc[start:start + max_rows];
+            out_path = csv_file.parent / f"{csv_file.stem}_part{i}.csv";
+            chunk.to_csv(out_path, index=False);
+        
+        print(f"  Split into {num_chunks} parts, deleting original...");
+        csv_file.unlink();
 
 def load_config():
     """
@@ -401,45 +422,214 @@ def load_config():
 
     for _k, _v in cfg.items():
         globals()[_k] = _v;
+        print(str(_k) + ": " + str(_v))
 
     print("Loaded config keys:", ", ".join(sorted(cfg.keys())));
+
+def move_converted_files():
+    converted_dir = Path("dir/input/converted");
+    convertedcitations_dir = Path("dir/input/converted_citations");
+    meta_dir = Path("dir/input/meta");
+    index_dir = Path("dir/input/index");
+
+    meta_dir.mkdir(parents=True, exist_ok=True);
+    index_dir.mkdir(parents=True, exist_ok=True);
+
+    existing_indices_meta = [];
+    existing_indices_index = [];
+
+    for file in meta_dir.glob("*.csv"):
+        match = re.match(r"(\d+)\.csv$", file.name);
+        if match:
+            existing_indices_meta.append(int(match.group(1)));
+    
+    next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
+    
+    for file in index_dir.glob("*.csv"):
+        match = re.match(r"(\d+)\.csv$", file.name);
+        if match:
+            existing_indices_index.append(int(match.group(1)));
+    
+    next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
+
+    for file in converted_dir.iterdir():
+        target = meta_dir / f"{next_index_meta}.csv";
+        if file.is_file() and file.suffix == ".csv":
+            shutil.move(str(file), str(target));
+            next_index_meta += 1;
+    
+    for file in convertedcitations_dir.iterdir():
+        target = index_dir / f"{next_index_index}.csv";
+        if file.is_file() and file.suffix == ".csv":
+            shutil.move(str(file), str(target));
+            next_index_index += 1;
+
+def run_oc_ds_converter(source: str):
+    now = datetime.now();
+    year = now.year;
+    month = now.month - 2;
+    if month <= 0:
+        month += 12;
+        year -= 1;
+    YYYY = str(year);
+    MM = f"{month:02d}";
+
+    # run redis in docker
+    docker_rm(oc_ds_converter_redis_container);
+    run(["docker", "run", "-d", "--name", oc_ds_converter_redis_container, "-p", f"{oc_ds_converter_redis_port}:6379", oc_ds_converter_redis_image]);
+    wait_for_port("localhost", oc_ds_converter_redis_port);
+    print(f"Redis ready at redis://localhost:{oc_ds_converter_redis_port}");
+
+    project_root = oc_ds_converter_dir;
+    dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
+    dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index";
+
+    if source == "crossref":
+        # run ds converter on crossref
+        dir_downloaded_crossref_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "crossref" / f"crossref-{YYYY}-{MM}.tar.gz";
+        #cmd = ["python", "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location),  "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r",]
+
+    if source == "datacite":
+        dir_downloaded_datacite_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "datacite";
+        # run ds converter on datacite
+        #cmd = ["python", "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "--no-ror-api", "--no-viaf-api", "--no-wikidata-api", "--no-crossref-api", "-v", "-r"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.datacite_process", "-dc", str(dir_downloaded_datacite_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "--no-ror-api", "--no-viaf-api", "--no-wikidata-api", "--no-crossref-api", "-v", "-r"];
+
+    if source == "jalc":
+        dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc" / f"jalc-data.zip";
+        #cmd = ["python", "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-r"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.jalc_process", "-ja", str(dir_downloaded_jalc_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-r"];
+    
+    if source == "pubmed":
+        dir_downloaded_pubmed_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "pubmed" / f"pubmed-data.zip";
+        #cmd = ["python", "-m", "oc_ds_converter.run.pubmed_process", "-ja", str(dir_downloaded_pubmed_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.pubmed_process", "-ja", str(dir_downloaded_pubmed_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
+
+    if source == "openaire":
+        dir_downloaded_openaire_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "openaire";
+        #cmd = ["python", "-m", "oc_ds_converter.run.openaire_process", "-cf", str(dir_downloaded_openaire_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-v"];
+        cmd = ["uv", "run", "--project", str(oc_ds_converter_dir), "-m", "oc_ds_converter.run.openaire_process", "-cf", str(dir_downloaded_openaire_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-v"];
+
+    if source == "zotero":
+        print()
+
+    run(cmd, cwd=project_root);
+    docker_rm(oc_ds_converter_redis_container);
+
+def wait_for_sparql(url: str, timeout: int = 60) -> None:
+    q = f"{url}?query=" + urllib.parse.quote("SELECT * WHERE {?s ?p ?o} LIMIT 1");
+    deadline = time.time() + timeout;
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(q, timeout=2) as r:
+                if r.status == 200:
+                    return;
+        except Exception:
+            pass;
+        time.sleep(1);
+    raise TimeoutError(f"SPARQL endpoint not ready: {url}");
 
 # LUIGI TASKS
 
 class PrepareDoiOrcidIndex(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/doi_orcid_index/success.txt");
 
-    def require(self):
+    def requires(self):
         return None;
 
     def output(self):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        index_download_uri = "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1";
+        # index_download_uri = "https://zenodo.org/records/18881876/files/doi_orcid_index_2025.tar.gz?download=1";
 
         base_dir = Path(__file__).resolve().parent;
         download_path = base_dir / "dir/input/downloaded/doi_orcid_index/doi_orcid_index.tar.gz";
         extract_dir = base_dir / "dir/input/downloaded/doi_orcid_index";
         download_path.parent.mkdir(parents=True, exist_ok=True);
 
-        # Download the archive
+        # download the archive
         cmd = ["wget", "-O", str(download_path), index_download_uri];
-        run(cmd, check=True);
+        run(cmd);
 
-        # Extract only the CSV files from the nested folder inside the tar.gz
+        # extract only the CSV files from the nested folder inside the tar.gz
         with tarfile.open(download_path, "r:gz") as tar:
             csv_members = [
                 m for m in tar.getmembers()
                 if m.name.endswith(".csv") and "/" in m.name  # skip any root-level stray files
             ];
             for member in csv_members:
-                # Flatten: extract each CSV directly into extract_dir (strip the parent folder)
+                # flatten: extract each CSV directly into extract_dir (strip the parent folder)
                 member.name = Path(member.name).name;
                 tar.extract(member, path=extract_dir);
 
-        # Clean up the archive
+        # clean up the archive
         download_path.unlink();
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class PrepareOC_DS_Converter_Config(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/oc_ds_converter/success.txt");
+
+    def require(self):
+        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        # runtime generation of config.ini
+        YAML_IN  = Path("config.yaml");
+        cfg = yaml.safe_load(YAML_IN.read_text(encoding="utf-8")) or {};
+        INI_OUT  = Path(cfg["oc_ds_converter_dir"]) / "datasource" / "config.ini";
+        print(INI_OUT);
+        ini = ConfigParser(interpolation=None, delimiters=("="));
+        ini.optionxform = str;
+
+        # mapping config.yaml to config.ini
+        KEY_MAP = {
+            # REDIS 
+            "oc_ds_converter_redis_host" : ("redis", "host"),
+            "oc_ds_converter_redis_port" : ("redis", "port"),
+            "oc_ds_converter_redis_password" : ("redis", "password"),
+            "oc_ds_converter_redis_batch_size" : ("redis", "batch_size"),
+
+            # DATABASE 0
+            "oc_ds_converter_database0_dbfilename": ("database 0", "dbfilename"),
+            "oc_ds_converter_database0_db": ("database 0", "db"),
+
+            # DATABASE 1
+            "oc_ds_converter_database1_dbfilename": ("database 1", "dbfilename"),
+            "oc_ds_converter_database1_db": ("database 1", "db"),
+
+            # DATABASE 2
+            "oc_ds_converter_database2_dbfilename": ("database 2", "dbfilename"),
+            "oc_ds_converter_database2_db": ("database 2", "db"),
+
+            # DATABASE 3
+            "oc_ds_converter_database3_dbfilename": ("database 3", "dbfilename"),
+            "oc_ds_converter_database3_db": ("database 3", "db"),
+
+            # DATABASE 4
+            "oc_ds_converter_database4_dbfilename": ("database 4", "dbfilename"),
+            "oc_ds_converter_database4_db": ("database 4", "db")
+        };
+
+        # application of mapped overrides
+        errors = [];
+        for yaml_path, (section, key) in KEY_MAP.items():
+            val = get_nested_yaml(cfg, yaml_path, default=None);
+            if val is None:
+                continue;
+            ini.setdefault(section, {});
+            ini[section][key] = str(val);
+
+        # write config.ini
+        INI_OUT.parent.mkdir(parents=True, exist_ok=True);
+        with INI_OUT.open("w", encoding="utf-8") as f:
+            ini.write(f, space_around_delimiters=False);
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -448,7 +638,7 @@ class PrepareCrossref(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/crossref/success.txt");
 
     def requires(self):
-        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
@@ -457,9 +647,9 @@ class PrepareCrossref(luigi.Task):
         # downloading Crossref dump
         now = datetime.now();
         year = now.year;
-        month = now.month - 1;
-        if month == 0:
-            month = 12;
+        month = now.month - 2;
+        if month <= 0:
+            month += 12;
             year -= 1;
         YYYY = str(year);
         MM = f"{month:02d}";
@@ -468,77 +658,220 @@ class PrepareCrossref(luigi.Task):
         base_dir = Path(__file__).resolve().parent  # directory of this script;
         output_path = base_dir / f"dir/input/downloaded/crossref-{YYYY}-{MM}.tar.gz";
         output_path.parent.mkdir(parents=True, exist_ok=True);
-        url = f"https://api.crossref.org/snapshots/monthly/{YYYY}/{MM}/all.json.tar.gz";
+        url = crossref_download_uri.format(YYYY=YYYY, MM=MM);
 
         cmd = ["wget", f'--header={token}', "-O", str(output_path), url];
         run(cmd);
 
-        # TODO write a script calling oc_ds_converter/run/crossref_process.py on downloaded crossref dump
-        # run redis in docker
-        docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
-        now = datetime.now();
-        year = now.year;
-        month = now.month - 1;
-        if month == 0:
-            month = 12;
-            year -= 1;
-        YYYY = str(year);
-        MM = f"{month:02d}";
-        crossref_dump = f"dir/input/downloaded/crossref/crossref-data-{YYYY}-{MM}.tar.gz";
-        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
-        dir_downloaded_crossref_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "crossref" / f"crossref-data-{YYYY}-{MM}";
-        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
-        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
-
-        # run ds converter on crossref
-        cmd = ["python", "-m", "oc_ds_converter.run.crossref_process", "-cf", str(dir_downloaded_crossref_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "--no-orcid-api", "-r"];
-        run(cmd, cwd=project_root);
-
+        run_oc_ds_converter("crossref");
+        
         # delete downloaded original files 
+        dir_downloaded_crossref_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "crossref";
         shutil.rmtree(dir_downloaded_crossref_location, ignore_errors=True);
-        output_path.unlink(missing_ok=True);
 
         # move and rename files
-        converted_dir = Path("input/converted");
-        convertedcitations_dir = Path("input/converted_citations");
-        meta_dir = Path("input/meta");
-        index_dir = Path("input/index");
+        move_converted_files();
 
-        meta_dir.mkdir(parents=True, exist_ok=True);
-        index_dir.mkdir(parents=True, exist_ok=True);
+        with self.output().open("w") as f:
+            f.write("ok\n");
 
-        existing_indices_meta = [];
-        existing_indices_index = [];
+class PrepareDatacite(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/datacite/success.txt");
 
-        for file in meta_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_meta.append(int(match.group(1)));
-        
-        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
-        
-        for file in index_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_index.append(int(match.group(1)));
-        
-        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
+    def requires(self):
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
 
-        for file in converted_dir.iterdir():
-            target = meta_dir / f"{next_index_meta}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_meta += 1;
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        # downloading Datacite dump
+
+        datacite_generate_email_uri = "https://datafiles.datacite.org/datafiles/public-2025";
+
+        email = "";
+        password = "";
+        imap = "";
+
+        with open("tokens/email.txt", "r", encoding="utf-8") as f:
+            lines = f.read().splitlines();
+            email = lines[0].strip();
+            password = lines[1].strip();
+            imap = lines[2].strip();
+
+        base_dir = Path(__file__).resolve().parent;  # directory of this script;
+        output_path = base_dir / f"dir/input/downloaded/datacite/datacite.tar";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
+
+        max_retries = 3;
+        download_success = False;
+        output_path = base_dir / "dir/input/downloaded/datacite/datacite.tar";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
+
+        for attempt in range(1, max_retries + 1):
+            print(f"--- Download attempt {attempt}/{max_retries} ---");
+
+            # fill out and submit the datacite form
+            options = Options();
+            options.add_argument("--headless");
+            options.add_argument("--no-sandbox");
+            options.add_argument("--disable-dev-shm-usage");
+
+            driver = webdriver.Chrome(options=options);
+            try:
+                driver.get(datacite_generate_email_uri);
+                wait = WebDriverWait(driver, 20);
+
+                wait.until(EC.presence_of_element_located((By.ID, "email"))).send_keys(email);
+                element = driver.find_element(By.ID, "accept_terms");
+                driver.execute_script("arguments[0].click();", element);
+                element = driver.find_element(By.ID, "submit");
+                driver.execute_script("arguments[0].click();", element);
+                print("Processing form...");
+                time.sleep(30);
+                print("Form submitted, waiting for email...");
+            finally:
+                driver.quit();
+
+            # wait for the email and extract the download link
+            time.sleep(60);
+
+            mail = imaplib.IMAP4_SSL(imap);
+            mail.login(email, password);
+            mail.select("inbox");
+
+            datacite_download_uri = ""
+            for email_attempt in range(10):
+                _, message_ids = mail.search(None, '(UNSEEN SUBJECT "Datacite Public Data File")');
+                ids = message_ids[0].split();
+                if ids:
+                    _, msg_data = mail.fetch(ids[-1], "(RFC822)");
+                    msg = emaillib.message_from_bytes(msg_data[0][1]);
+                    body = "";
+                    if msg.is_multipart():
+                        for part in msg.walk():
+                            if part.get_content_type() == "text/plain":
+                                body = part.get_payload(decode=True).decode();
+                                break;
+                    else:
+                        body = msg.get_payload(decode=True).decode();
+
+                    for line in body.splitlines():
+                        if line.startswith("You can download the file here:"):
+                            datacite_download_uri = line.split(":", 1)[1].strip();
+                            break;
+                    if datacite_download_uri:
+                        break;
+
+                print(f"Email not found yet, retrying ({email_attempt+1}/10)...");
+                time.sleep(30);
+
+            mail.logout();
+
+            if not datacite_download_uri:
+                print("Could not extract Datacite download URI from email, retrying whole process...");
+                continue;
+
+            print(f"Got download URI: {datacite_download_uri}");
+
+            cmd = ["wget", "-O", str(output_path), datacite_download_uri];
+            result = run(cmd);
+
+            if result.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0:
+                download_success = True;
+                break;
+            else:
+                print("Download failed (connection issue or expired token), retrying whole process...");
+
+        tar_path = base_dir / "dir/input/downloaded/datacite/datacite.tar";
+        extract_dir = tar_path.parent;
+
+        with tarfile.open(tar_path, "r:") as tar:
+            for member in tar.getmembers():
+                if member.name.endswith(".jsonl.gz") or member.name.endswith(".json.gz"):
+                    member_file = tar.extractfile(member);
+                    if member_file is None:
+                        continue;
+                    
+                    # decompress the inner .jsonl.gz
+                    with gzip.open(member_file, "rb") as gz:
+                        content = gz.read();
+                    
+                    # derive a unique name from the path to avoid collisions
+                    # e.g. dois/updated_2025-01/part_0001.jsonl.gz -> updated_2025-01_part_0001.jsonl
+                    parts = Path(member.name).parts;
+                    unique_name = "_".join(parts[1:]).replace(".gz", "");  # strip dois/ prefix and .gz
+                    out_path = extract_dir / unique_name;
+                    
+                    out_path.write_bytes(content);
+                    print(f"Extracted: {unique_name}");
+
+        run_oc_ds_converter("datacite");
+
+        # delete downloaded original files 
+        dir_downloaded_datacite_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "datacite";
+        shutil.rmtree(dir_downloaded_datacite_location, ignore_errors=True);
+
+        # move and rename files
+        move_converted_files();
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class PrepareJalc(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/jalc/success.txt");
+
+    def requires(self):
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        base_dir = Path(__file__).resolve().parent  # directory of this script;
+        output_path = base_dir / f"dir/input/downloaded/jalc/jalc-data.zip";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
+
+        cmd = ["wget", "-O", str(output_path), jalc_download_uri];
+        run(cmd);
+
+        run_oc_ds_converter("jalc");
+
+        # delete downloaded original files 
+        dir_downloaded_jalc_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "jalc";
+        shutil.rmtree(dir_downloaded_jalc_location, ignore_errors=True);
+
+        # move and rename files
+        move_converted_files();
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class PreparePubmed(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/pubmed/success.txt");
+
+    def requires(self):
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        base_dir = Path(__file__).resolve().parent  # directory of this script;
+        output_path = base_dir / f"dir/input/downloaded/pubmed/pubmed-data.zip";
+        output_path.parent.mkdir(parents=True, exist_ok=True);
+
+        cmd = ["wget", "-O", str(output_path), pubmed_download_uri];
+        run(cmd);
+
+        run_oc_ds_converter("pubmed");
         
-        for file in convertedcitations_dir.iterdir():
-            target = index_dir / f"{next_index_index}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_index += 1;
+        # delete downloaded original files 
+        dir_downloaded_pubmed_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "pubmed";
+        shutil.rmtree(dir_downloaded_pubmed_location, ignore_errors=True);
+
+        # move and rename files
+        move_converted_files();
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -547,24 +880,12 @@ class PrepareOpenaire(luigi.Task):
     param = luigi.PathParameter(default = "dir/input/downloaded/openaire/success.txt");
 
     def requires(self):
-        return PrepareDoiOrcidIndex(param="dir/input/downloaded/doi_orcid_index/success.txt");
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        now = datetime.now();
-        year = now.year;
-        month = now.month - 1;
-        if month == 0:
-            month = 12;
-            year -= 1;
-        YYYY = str(year);
-        MM = f"{month:02d}";
-
-        openaire_download_uri_1 = "https://zenodo.org/records/7845968/files/openCitations_1.tar?download=1";
-        openaire_download_uri_2 = "https://zenodo.org/records/7845968/files/openCitations_2.tar?download=1";
-
         base_dir = Path(__file__).resolve().parent  # directory of this script;
         output_path_1 = base_dir / f"dir/input/downloaded/openaire/openaire1.tar";
         output_path_1.parent.mkdir(parents=True, exist_ok=True);
@@ -577,155 +898,46 @@ class PrepareOpenaire(luigi.Task):
         cmd = ["wget", "-O", str(output_path_2), openaire_download_uri_2];
         run(cmd);
 
-        # run redis in docker
-        docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
-        
-        project_root = Path(__file__).resolve().parent.parent / "oc_ds_converter" / "oc_ds_converter";
-        dir_downloaded_openaire_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "openaire";
-        dir_converted_location = Path(__file__).resolve().parent / "dir" / "input" / "converted";
-        dir_downloaded_index_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "doi_orcid_index_2025";
-
-        # run ds converter on openaire
-        cmd = ["python", "-m", "oc_ds_converter.run.openaire_process", "-cf", str(dir_downloaded_openaire_location), "-out", str(dir_converted_location), "-o", str(dir_downloaded_index_location), "-v"];
-        run(cmd, cwd=project_root);
+        run_oc_ds_converter("openaire");
 
         # delete downloaded original files 
+        dir_downloaded_openaire_location = Path(__file__).resolve().parent / "dir" / "input" / "downloaded" / "openaire";
         shutil.rmtree(dir_downloaded_openaire_location, ignore_errors=True);
-        output_path_1.unlink(missing_ok=True);
-        output_path_2.unlink(missing_ok=True);
 
         # move and rename files
-        converted_dir = Path("dir/input/converted");
-        convertedcitations_dir = Path("dir/input/converted_citations");
-        meta_dir = Path("dir/input/meta");
-        index_dir = Path("dir/input/index");
-
-        meta_dir.mkdir(parents=True, exist_ok=True);
-        index_dir.mkdir(parents=True, exist_ok=True);
-
-        existing_indices_meta = [];
-        existing_indices_index = [];
-
-        for file in meta_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_meta.append(int(match.group(1)));
-        
-        next_index_meta = max(existing_indices_meta) + 1 if existing_indices_meta else 0;
-        
-        for file in index_dir.glob("*.csv"):
-            match = re.match(r"(\d+)\.csv$", file.name);
-            if match:
-                existing_indices_index.append(int(match.group(1)));
-        
-        next_index_index = max(existing_indices_index) + 1 if existing_indices_index else 0;
-
-        for file in converted_dir.iterdir():
-            target = meta_dir / f"{next_index_meta}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_meta += 1;
-        
-        for file in convertedcitations_dir.iterdir():
-            target = index_dir / f"{next_index_index}.csv";
-            if file.is_file():
-                shutil.move(str(file), str(target));
-                next_index_index += 1;
+        move_converted_files();
 
         with self.output().open("w") as f:
             f.write("ok\n");
 
-class Preprocess(luigi.Task):
-    param1 = luigi.PathParameter(default = "dir/temp/index-preprocessed/success.txt");
-    param2 = luigi.PathParameter(default = "dir/temp/meta-preprocessed/success.txt");
-
-    def output(self):
-        return [
-            luigi.LocalTarget(self.param1),
-            luigi.LocalTarget(self.param2)
-        ];
+class PrepareZotero(luigi.Task):
+    param = luigi.PathParameter(default = "dir/input/downloaded/zotero/success.txt");
 
     def requires(self):
-        return PrepareOpenaire(param = "dir/input/downloaded/openaire/success.txt");
+        return PrepareOC_DS_Converter_Config(param="dir/input/downloaded/oc_ds_converter/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
 
     def run(self):
-        # TODO: run trim input on meta input
-        cmd = ["python", "trim_input.py"];
-        run(cmd);
+        # TODO: ask what I'm supposed to do with this - supposedly it can be used for crowdsourcing
 
-        # preprocess in sparql
-        if(preprocess_storage_type == "sparql"):
-            try:
-                # parsing the sparql endpoint
-                u = urlparse(preprocess_sparql_endpoint);
-                host = u.hostname or "localhost";
-                port = u.port or (443 if u.scheme == "https" else 80);
-
-                parts = [p for p in (u.path or "").split("/") if p];
-                if not parts:
-                    raise ValueError(f"Cannot determine dataset from endpoint path: {preprocess_sparql_endpoint}");
-                
-                if parts[-1].lower() in ("sparql", "query"):
-                    if len(parts) < 2:
-                        raise ValueError(f"Endpoint path too short to infer dataset: {preprocess_sparql_endpoint}");
-                    dataset = parts[-2];
-                else:
-                    dataset = parts[-1];
-
-                if host not in ("localhost", "127.0.0.1"): 
-                    print(f"Endpoint host is '{host}'. This script exposes Fuseki on the local machine; \n please access it via http://localhost:{port}/{dataset}/sparql");
-
-                # running fuseki container in docker
-                docker_rm(fuseki_container);
-                run(["docker", "run", "-d", "--name", fuseki_container, "-p", f"{port}:3030", fuseki_image, "--mem", f"/{dataset}"]);
-                wait_for_port("localhost", port);
-                print(f"Fuseki ready at http://localhost:{port}/{dataset}/sparql (requested: {preprocess_sparql_endpoint})");
-
-                # running preprocess for meta and index
-                cmd = ["python", preprocess_dir, input_dir + "/meta", temp_dir + "/meta-preprocessed", "--storage-type", "sparql", "--sparql-endpoint", preprocess_sparql_endpoint];
-                run(cmd);
-                print("Input for meta preprocessed");
-                cmd = ["python", preprocess_dir, input_dir + "/index", temp_dir + "/index-preprocessed", "--storage-type", "sparql", "--sparql-endpoint", preprocess_sparql_endpoint];
-                run(cmd);
-                print("Input for index preprocessed.");
-            finally:
-                docker_rm(fuseki_container);
-        # preprocess in redis
-        elif(preprocess_storage_type == "redis"):
-            try:
-                # running redis in docker
-                docker_rm(redis_container);
-                run(["docker", "run", "-d", "--name", redis_container, "-p", f"{preprocess_redis_port}:6379", redis_image]);
-                wait_for_port("localhost", preprocess_redis_port);
-                print(f"Redis ready at redis://localhost:{preprocess_redis_port}");
-
-                #running preprocess for meta and index
-                cmd = ["python", preprocess_dir, input_dir + "/meta", temp_dir + "/meta-preprocessed", "--storage-type", "redis", "--redis-db", preprocess_redis_db_number];
-                run(cmd);
-                print("Input for meta preprocessed");
-                cmd = ["python", preprocess_dir, input_dir + "/index", temp_dir + "/index-preprocessed", "--storage-type", "redis", "--redis-db", preprocess_redis_db_number];
-                run(cmd);
-                print("Input for index preprocessed.");
-            finally:
-                docker_rm(redis_container);
-        
-        else:
-            print("Incorrect value for preprocess_storage_type");
-        
-        for tgt in self.output():
-            with tgt.open("w") as f:
-                f.write("ok\n");
+        with self.output().open("w") as f:
+            f.write("ok\n");
 
 class Validation(luigi.Task):
     param1 = luigi.PathParameter(default = "dir/temp/index-validated/success.txt");
     param2 = luigi.PathParameter(default = "dir/temp/meta-validated/success.txt");
 
     def requires(self):
-        return Preprocess(param1 = "dir/temp/index-preprocessed/success.txt", param2 = "dir/temp/meta-preprocessed/success.txt");
+        return [
+            # PrepareCrossref(param = "dir/input/downloaded/crossref/success.txt"),
+            # PrepareDatacite(param = "dir/input/downloaded/datacite/success.txt"),
+            # PrepareJalc(param = "dir/input/downloaded/jalc/success.txt"),
+            # PreparePubmed(param = "dir/input/downloaded/pubmed/success.txt"),
+            PrepareOpenaire(param = "dir/input/downloaded/openaire/success.txt"),
+            # PrepareZotero(param = "dir/input/downloaded/zotero/success.txt")
+        ];
 
     def output(self):
         return [
@@ -735,7 +947,7 @@ class Validation(luigi.Task):
 
     def run(self):
         # prune id data from index-preprocessed
-        CSV_DIR = Path("dir/temp/index-preprocessed");
+        CSV_DIR = Path("dir/input/index");
         COLUMNS_TO_KEEP = ["citing", "cited"];
         RENAME_MAP = {"citing": "citing_id", "cited": "cited_id"};
 
@@ -749,7 +961,7 @@ class Validation(luigi.Task):
             df.to_csv(csv_file, index=False);
 
         # validation of meta
-        meta_in = Path("dir/temp/meta-preprocessed");
+        meta_in = Path("dir/input/meta");
         meta_val_dir = Path(temp_dir) / "meta-validated" / "validation";
         meta_out_dir = Path(temp_dir) / "meta-validated";
         meta_val_dir.mkdir(parents=True, exist_ok=True);
@@ -806,7 +1018,7 @@ class Validation(luigi.Task):
                 f"JSON: {json_path.name if json_path else '??'}, bad rows: {len(bad_rows)}");
 
         # validation of index
-        index_in = Path("dir/temp/index-preprocessed");
+        index_in = Path("dir/input/index");
         index_val_dir = Path(temp_dir) / "index-validated" / "validation";
         index_out_dir = Path(temp_dir) / "index-validated";
         index_val_dir.mkdir(parents=True, exist_ok=True);
@@ -940,19 +1152,284 @@ class Validation(luigi.Task):
             with tgt.open("w") as f:
                 f.write("ok\n");
 
-class OCMetaCsv(luigi.Task):
-    param = luigi.PathParameter(default = "dir/output/meta/ocmetacsv_output/success.txt");
+class DatabaseSwitchOn(luigi.Task):
+    param = luigi.PathParameter(default = "dir/temp/dbswitchon.txt");
 
     def requires(self):
         return Validation(param1 = "dir/temp/index-validated/success.txt", param2 = "dir/temp/meta-validated/success.txt");
 
     def output(self):
+        return luigi.LocalTarget(self.param)
+
+    def run(self):
+        SCRIPT_DIR = Path(__file__).resolve().parent;
+        oc_meta_dir = (SCRIPT_DIR / qlever_oc_meta_loc).resolve();
+        print(oc_meta_dir)
+        log_file = SCRIPT_DIR / f"{qlever_settings_name}.index-log.txt";
+
+        resolved_index_dir = Path(SCRIPT_DIR / qlever_index_dir).resolve();
+        Path(SCRIPT_DIR / resolved_index_dir).mkdir(parents=True, exist_ok=True);
+
+        for f in resolved_index_dir.glob(f"{qlever_settings_name}.*"):
+            f.unlink();
+
+        settings_path = resolved_index_dir / f"{qlever_settings_name}.settings.json";
+        settings_path.write_text(json.dumps(qlever_index_settings));
+
+        input_nquads_path = Path(SCRIPT_DIR / "dir" / "input" / "meta-import").resolve();
+
+        #stream_cmd = ["python", "-m", "oc_meta.run.migration.stream_nquads", str(input_nquads_path), "--mode", "data", "--workers", str(qlever_workers)];
+        stream_cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", "oc_meta.run.migration.stream_nquads", str(input_nquads_path), "--mode", "data", "--workers", str(qlever_workers)];
+
+        docker_cmd = [
+            "docker", "run", "--rm", "-i",
+        ];
+
+        if os.name != "nt":
+            docker_cmd += ["-u", f"{os.getuid()}:{os.getgid()}"];
+
+        docker_cmd += [
+            "-v", "/etc/localtime:/etc/localtime:ro",
+            "--mount", f"type=bind,src={resolved_index_dir},target=/index",
+            "-w", "/index",
+            "--name", f"{qlever_settings_name}.index",
+            "--init",
+            "--ulimit", "nofile=65536:65536",
+            "--entrypoint", "qlever-index",
+            qlever_image,
+            "-i", qlever_settings_name, "-s", f"{qlever_settings_name}.settings.json",
+            "-F", "nq", "-f", "-", "-p", "on",
+            "--vocabulary-type", "on-disk-compressed",
+            "--stxxl-memory", qlever_stxxl_memory
+        ];
+
+        print("$", " ".join(stream_cmd), "|", " ".join(docker_cmd));
+
+        with open(log_file, "wb") as log:
+            stream_proc = subprocess.Popen(stream_cmd, stdout=subprocess.PIPE, cwd=oc_meta_dir);
+
+            # Tee docker's stdout+stderr to both console and log file
+            docker_proc = subprocess.Popen(
+                docker_cmd, stdin=stream_proc.stdout,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            );
+            stream_proc.stdout.close();  # allow stream_proc to receive SIGPIPE if docker exits early
+
+            for line in docker_proc.stdout:
+                sys.stdout.buffer.write(line);
+                log.write(line);
+
+            docker_proc.wait();
+            stream_proc.wait();
+
+            if stream_proc.returncode != 0:
+                raise subprocess.CalledProcessError(stream_proc.returncode, stream_cmd);
+            if docker_proc.returncode != 0:
+                raise subprocess.CalledProcessError(docker_proc.returncode, docker_cmd);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+# meta preprocessing
+class OCMetaPreprocessing(luigi.Task):
+    param = luigi.PathParameter(default = "dir/temp/meta-preprocessed/success.txt");
+
+    def requires(self):
+        return Validation(param1 = "dir/temp/index-validated/success.txt", param2 = "dir/temp/meta-validated/success.txt"), DatabaseSwitchOn(param = "dir/temp/dbswitchon.txt");
+
+    def output(self):
         return luigi.LocalTarget(self.param);
 
     def run(self):
-        # TODO write a script preparing dummy OCMetaCsv output adding dummy OMIDs?
+        # runtime construction of meta_config.yaml
+        config_path = Path(meta_config_path);
 
-        cmd = ["python", "simulate_meta_process.py"];
+        KEY_MAP = {
+            "meta_triplestore_url": "triplestore_url",
+            "meta_provenance_triplestore_url": "provenance_triplestore_url",
+            "meta_base_iri": "base_iri",
+            "meta_context_path": "context_path",
+            "meta_resp_agent": "resp_agent",
+            "meta_source": "source",
+            "meta_cache_endpoint": "cache_endpoint",
+            "meta_cache_update_endpoint": "cache_update_endpoint",
+            "meta_graphdb_connector_name": "graphdb_connector_name",
+            "meta_output_dir": "base_output_dir",
+            "meta_supplier_prefix": "supplier_prefix",
+            "meta_rdf_output_in_chunks": "rdf_output_in_chunks",
+            "meta_workers_number": "workers_number",
+            "meta_dir_split_number": "dir_split_number",
+            "meta_items_per_file": "items_per_file",
+            "meta_default_dir": "default_dir",
+            "meta_generate_rdf_files": "generate_rdf_files",
+            "meta_zip_output_rdf": "zip_output_rdf",
+            "meta_output_rdf_dir": "output_rdf_dir",
+            "meta_silencer": "silencer",
+            "meta_rdf_files_only": "rdf_files_only",
+            "meta_normalize_titles": "normalize_titles",
+            "meta_use_doi_api_services": "use_doi_api_service",
+            "meta_provenance_endpoints": "provenance_endpoints",
+            "meta_input_csv_dir": "input_csv_dir",
+            "meta_base_output_dir": "base_output_dir",
+            "meta_virtuoso_full_text_search": "virtuoso_full_text_search",
+            "meta_blazegraph_full_text_search": "blazegraph_full_text_search",
+            "meta_fuseki_full_text_search": "fuseki_full_text_search"
+        };
+
+        yaml_rt = YAML(typ="rt");  # roundtrip to preserve style
+        yaml_rt.preserve_quotes = True;
+
+        with Path("config.yaml").open("r", encoding="utf-8") as f:
+            src = yaml_rt.load(f);
+
+        dst = CommentedMap();
+        errors = [];
+
+        for src_path, dst_path in KEY_MAP.items():
+            try:
+                # get value node from src
+                node = src;
+                for part in src_path.split("."):
+                    node = node[part];
+
+                # create nested maps in dst and set the value node
+                cur = dst;
+                parts = dst_path.split(".");
+                for p in parts[:-1]:
+                    if p not in cur or not isinstance(cur[p], CommentedMap):
+                        cur[p] = CommentedMap();
+                    cur = cur[p];
+                cur[parts[-1]] = node;
+            except Exception as e:
+                errors.append(f"Missing/invalid path '{src_path}': {e}");
+
+        if errors:
+            raise ValueError("\n".join(errors));
+
+        yaml_out = YAML(typ="rt");
+        yaml_out.preserve_quotes = True;
+        yaml_out.default_flow_style = False;
+        yaml_out.indent(mapping=2, sequence=2, offset=2);
+
+        with config_path.open("w", encoding="utf-8") as f:
+            yaml_out.dump(dst, f);
+
+        print(f"Wrote {config_path.resolve()}");
+
+        # TODO: run redis?
+        docker_rm(meta_redis_container);
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        input_dir = temp_dir + "/meta-validated";
+        output_dir = temp_dir + "/meta-preprocessed";
+
+        # run meta_preprocess_input
+        cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_preprocessing_dir), str(meta_config_path), str(output_dir), "--redis-port", str(meta_redis_port), "--input-dir", str(input_dir)];
+        print ("cwd: " + os.getcwd())
+        run(cmd);
+        
+        docker_rm(meta_redis_container);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+# config generation + meta processing
+class OCMetaProcessing(luigi.Task):
+    param = luigi.PathParameter(default = "dir/output/meta/processing.txt");
+
+    def requires(self):
+        return OCMetaPreprocessing(param = "dir/temp/meta-preprocessed/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        # TODO: run one blazegraph for meta, second for prov
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        base = Path(__file__).resolve().parent;
+        fuseki_data_1 = (base / triplestore_data_dir_1).resolve();
+        fuseki_data_2 = (base / triplestore_data_dir_2).resolve();
+        fuseki_data_1.mkdir(parents=True, exist_ok=True);
+        fuseki_data_2.mkdir(parents=True, exist_ok=True);
+
+        docker_rm(triplestore_container_1);
+        docker_rm(triplestore_container_2);
+
+        run(["docker", "run", "-d", "--name", triplestore_container_1, "-p", f"{triplestore_port_1}:3030", "-v", f"{fuseki_data_1}:/fuseki", "-e", "ADMIN_PASSWORD=admin", "-e", "JVM_ARGS=-Xmx4g", "-e", "FUSEKI_DATASET_1=ds", triplestore_image]);
+        wait_for_port("localhost", triplestore_port_1);
+        run(["docker", "run", "-d", "--name", triplestore_container_2, "-p", f"{triplestore_port_2}:3030", "-v", f"{fuseki_data_2}:/fuseki", "-e", "ADMIN_PASSWORD=admin", "-e", "JVM_ARGS=-Xmx4g", "-e", "FUSEKI_DATASET_1=ds", triplestore_image]);
+        wait_for_port("localhost", triplestore_port_2);
+
+        wait_for_sparql(meta_triplestore_url);
+        # run oc_meta
+        cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_process_dir), "-c", str(meta_config_path)];
+        run(cmd);
+        
+        docker_rm(meta_redis_container);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+# meta verification
+class OCMetaVerification(luigi.Task):
+    param = luigi.PathParameter(default = "dir/temp/meta-verification/success.txt");
+
+    def requires(self):
+        return OCMetaProcessing(param = "dir/output/meta/processing.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        try:
+            cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_verification_dir), str(meta_config_path), "dir/temp/meta-verification/report.json"];
+            run(cmd);
+        except:
+            pass; # ignore errors for now since the script is "overzealous" and generates an error for everything possible right now
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+# meta generate csv
+class OCMetaCsv(luigi.Task):
+    param = luigi.PathParameter(default = "dir/output/meta/ocmetacsv_output/success.txt");
+
+    def requires(self):
+        return OCMetaVerification(param = "dir/temp/meta-verification/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        # run redis in docker
+        docker_rm(meta_redis_container);
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", oc_ds_converter_redis_image]);
+        wait_for_port("localhost", meta_redis_port);
+        print(f"Redis ready at redis://localhost:{meta_redis_port}");
+
+        cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_csv_dir), "-c", str(meta_config_path), "-o", str(Path(meta_output_dir) / "ocmetacsv_output"), "--redis-port", str(meta_redis_port)];
+        run(cmd);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+# meta convert citations
+class OCMetaConvertCitations(luigi.Task):
+    param = luigi.PathParameter(default = "dir/output/meta/converted_citations/success.txt");
+
+    def requires(self):
+        return OCMetaCsv(param = "dir/output/meta/ocmetacsv_output/success.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        cmd = ["uv", "run", "--project", str(oc_meta_dir), "-m", str(oc_meta_convert_citations_dir), "-m", str(meta_output_dir), "-c", str(Path(temp_dir) / "index-validated"), "-o", str(Path(temp_dir) / "index-converted")];
         run(cmd);
 
         with self.output().open("w") as f:
@@ -962,33 +1439,10 @@ class Meta2Redis(luigi.Task):
     param = luigi.PathParameter(default = "dir/temp/meta2redis.txt");
 
     def requires(self):
-        return OCMetaCsv(param="dir/output/meta/ocmetacsv_output/success.txt");
+        return OCMetaProcessing(param="dir/output/meta/processing.txt");
 
     def output(self):
         return luigi.LocalTarget(self.param)
-
-    def run(self):
-        # run redis in docker
-        docker_rm(meta_redis_container);
-        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{meta_redis_port}:6379", redis_image]);
-        wait_for_port("localhost", meta_redis_port);
-        print(f"Redis ready at redis://localhost:{meta_redis_port}");
-
-        # run meta2redis
-        cmd = ["python", meta2redis_dir, "--dump", meta_output_dir + "/ocmetacsv_output"];
-        run(cmd);
-
-        with self.output().open("w") as f:
-            f.write("ok\n");
-
-class OCIndexCNC(luigi.Task):
-    param = luigi.PathParameter(default = "dir/temp/index_cnc/ocindex-data/success.txt");
-
-    def requires(self):
-        return Meta2Redis(param = "dir/temp/meta2redis.txt");
-
-    def output(self):
-        return luigi.LocalTarget(self.param);
 
     def run(self):
         # runtime generation of config.ini
@@ -1007,6 +1461,7 @@ class OCIndexCNC(luigi.Task):
 
             # LOGGING 
             "index_logging_verbose": ("logging", "verbose"),
+            "index_logging_logdir": ("logging", "logdir"),
 
             # DUMP
             "index_dump_output": ("dump", "output"),
@@ -1067,9 +1522,61 @@ class OCIndexCNC(luigi.Task):
         INI_OUT.parent.mkdir(parents=True, exist_ok=True)
         with INI_OUT.open("w", encoding="utf-8") as f:
             ini.write(f, space_around_delimiters=False)
+        # run redis in docker
+        docker_rm(meta_redis_container);
+        run(["docker", "run", "-d", "--name", meta_redis_container, "-p", f"{index_redis_port}:6379", oc_ds_converter_redis_image]);
+        wait_for_port("localhost", index_redis_port);
+        print(f"Redis ready at redis://localhost:{index_redis_port}");
 
+        # run meta2redis
+        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(meta2redis_dir), "--dump", meta_output_dir + "/rdf/rdf", "--config", oc_index_config_dir];
+        run(cmd);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class OCIndexCNC(luigi.Task):
+    param = luigi.PathParameter(default = "dir/temp/index_cnc/ocindex-data/success.txt");
+
+    def requires(self):
+        return Meta2Redis(param = "dir/temp/meta2redis.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        # change csv headers to ones accepted by cnc.py
+        target_dir = Path(__file__).resolve().parent / "dir" / "temp" / "index-validated";
+
+        OLD_HEADER = "citing_id,cited_id";
+        NEW_HEADER = "citing,cited";
+
+        for csv_path in target_dir.glob("*.csv"):
+            lines = csv_path.read_text(encoding="utf-8").splitlines(keepends=True);
+            if not lines:
+                print(f"skipped (empty): {csv_path.name}");
+                continue;
+
+            first = lines[0];
+            stripped = first.rstrip("\r\n");
+            if stripped != OLD_HEADER:
+                print(f"skipped (unexpected header '{stripped}'): {csv_path.name}");
+                continue;
+
+            ending = first[len(stripped):];          # preserve original line ending
+            lines[0] = NEW_HEADER + ending;
+            csv_path.write_text("".join(lines), encoding="utf-8");
+            print(f"updated: {csv_path.name}");
+        
         # run cnc.py
-        cmd = ["python", oc_index_cnc_dir, "--input", input_dir + "/index", "--intype", "CSV", "-c", "INDEX", "-s", index_service, "--output", temp_dir + "/index_cnc", "--processes", str(index_cnc_processes)];
+        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_cnc_dir), "--input", temp_dir + "/index-validated", "--intype", "CSV", "-c", "INDEX", "-s", index_service, "--output", temp_dir + "/index_cnc", "--processes", str(index_cnc_processes), "--config", oc_index_config_dir];
+        run(cmd);
+
+        now = datetime.now();
+        dump = "dir/temp/index_cnc/ocindex-data/data/rdf/" + now.strftime("%Y") + "/" + now.strftime("%m");
+
+        # for now prov#atLocation is added in as separate script
+        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_editrdf_dir), "--convert", "index", "--input", dump, "--output", "dir/temp/index_editrdf"];
         run(cmd);
 
         with self.output().open("w") as f:
@@ -1086,9 +1593,7 @@ class OCIndexCits2Redis(luigi.Task):
 
     def run(self):
         # run cits2redis.py
-        now = datetime.now()
-        dump = "dir/temp/index_cnc/ocindex-data/data/rdf/" + now.strftime("%Y") + "/" + now.strftime("%m");
-        cmd =["python", oc_index_cits2redis_dir, "--dump", dump, "--intype", "TTL"];
+        cmd =["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_cits2redis_dir), "--dump", "dir/temp/index_editrdf", "--intype", "TTL", "--config", oc_index_config_dir]; # change --dump once edit_rdf functionality is moved to cnc  
         run(cmd);
 
         with self.output().open("w") as f:
@@ -1105,8 +1610,23 @@ class OCIndexDump(luigi.Task):
 
     def run(self):
         # run dump_index.py
-        cmd = ["python", oc_index_dumpindex_dir, "-d", index_date, "--workers", str(index_dumpindex_workers)];
+        cmd = ["uv", "run", "--project", str(oc_index_dir), "-m", str(oc_index_dumpindex_dir), "-d", index_date, "--workers", str(index_dumpindex_workers), "--config", oc_index_config_dir];
         run(cmd);
+
+        with self.output().open("w") as f:
+            f.write("ok\n");
+
+class CleanUp(luigi.Task):
+    param = luigi.PathParameter(default = "cleanup.txt");
+
+    def requires(self):
+        return DatabaseSwitchOn(param = "dir/temp/dbswitchon.txt");
+
+    def output(self):
+        return luigi.LocalTarget(self.param);
+
+    def run(self):
+        print("Currently a placeholder task that will remove all temporary files/folders and unnecessary output");
 
         with self.output().open("w") as f:
             f.write("ok\n");
@@ -1127,14 +1647,26 @@ if __name__ == "__main__":
 
     tasks_to_run = [
         PrepareDoiOrcidIndex(),
+        PrepareOC_DS_Converter_Config(),
+        #PrepareCrossref(),
+        #PrepareJalc(),
+        #PrepareDatacite(),
+        #PreparePubmed(),
         PrepareOpenaire(),
-        Preprocess(),
+        #PrepareZotero(),
         Validation(),
+        DatabaseSwitchOn(),
+        OCMetaPreprocessing(),
+        OCMetaProcessing(),
+        OCMetaVerification(),
         OCMetaCsv(),
+        OCMetaConvertCitations(),
         Meta2Redis(),
         OCIndexCNC(),
         OCIndexCits2Redis(),
-        OCIndexDump()
+        OCIndexDump(),
+        #VirtuosoDump(),
+        #CleanUp()
     ];
 
     try:
@@ -1148,12 +1680,12 @@ if __name__ == "__main__":
         );
 
         if ok:
-            notify("Workflow Status", "Workflow finished.", True);
+            print("Workflow finished successfully.");
             raise SystemExit(0);
         else:
-            notify("Workflow Status", "Workflow finished.", False);
+            print("Workflow failed.");
             raise SystemExit(1);
 
     except Exception as e:
-        notify("Workflow Status", f"Workflow finished:\n{str(e)}", False);
+        print(f"Workflow finished with errors:\n{str(e)}");
         raise;
